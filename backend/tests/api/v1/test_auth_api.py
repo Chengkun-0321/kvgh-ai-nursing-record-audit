@@ -65,8 +65,8 @@ async def test_api_with_invalid_cookie_still_succeeds(
     assert response.status_code == 200
 
 
-async def test_session_when_logged_in_returns_username(client: AsyncClient) -> None:
-    response = await client.get(SESSION)
+async def test_session_when_logged_in_returns_username(signed_in_client: AsyncClient) -> None:
+    response = await signed_in_client.get(SESSION)
 
     assert response.status_code == 200
     assert response.json() == {"username": TEST_USERNAME}
@@ -124,15 +124,15 @@ async def test_malformed_token_returns_401(anonymous_client: AsyncClient, token:
     assert response.status_code == 401
 
 
-async def test_logout_clears_cookie_and_ends_session(client: AsyncClient) -> None:
-    response = await client.post(LOGOUT)
+async def test_logout_clears_cookie_and_ends_session(signed_in_client: AsyncClient) -> None:
+    response = await signed_in_client.post(LOGOUT)
 
     assert response.status_code == 204
     set_cookie = response.headers["set-cookie"]
     assert set_cookie.startswith(f'{auth.SESSION_COOKIE_NAME}=""')
     assert "Max-Age=0" in set_cookie
-    assert auth.SESSION_COOKIE_NAME not in client.cookies
-    assert (await client.get(SESSION)).status_code == 401
+    assert auth.SESSION_COOKIE_NAME not in signed_in_client.cookies
+    assert (await signed_in_client.get(SESSION)).status_code == 401
 
 
 async def test_logout_without_login_returns_204(anonymous_client: AsyncClient) -> None:

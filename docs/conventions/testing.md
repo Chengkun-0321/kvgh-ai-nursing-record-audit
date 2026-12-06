@@ -16,18 +16,18 @@
 - DB：使用 `sqlite+aiosqlite:///:memory:`
 - LLM：一律 mock gateway，測試不得發出任何網路請求
 
-## 前端（Vitest + React Testing Library）
+## 前端（Vitest）
 
 - 位置：與被測檔案同目錄，`*.test.ts(x)`
-- 測使用者可見行為（文字、角色、互動），不測實作細節
+- 測使用者可見行為（文字、角色、互動），不測實作細節；元件以 `react-dom/server` 的 `renderToStaticMarkup` 或 jsdom 加 `react-dom/client` 渲染（未安裝 Testing Library）
 
 ## 共通
 
 - AAA 結構：Arrange → Act → Assert，以空行分隔
-- fixture 必須完全虛構，放 `backend/tests/fixtures/`
+- fixture 必須完全虛構；後端院方資料樣本放 `backend/tests/hospital_data_samples.py`
 
 ## 準確率評估（與單元測試分開）
 
-- 位置：`backend/evaluation/`，手動執行（會呼叫真實 LLM、產生費用）
+- **規劃、尚未建立**：位置預定 `backend/evaluation/`，手動執行（會呼叫真實 LLM、產生費用）
 - 以護理長標註的 golden set 為 ground truth，輸出各規則 precision／recall／F1 與誤報案例
 - 評估結果記錄使用的 model 與 prompt_version

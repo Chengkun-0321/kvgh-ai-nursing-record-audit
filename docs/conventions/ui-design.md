@@ -6,10 +6,7 @@
 - 頂部導覽、病房上的標題與控制等浮動外框使用 iOS／macOS 液態玻璃。
 - 首頁預設白底病患清單，以每列七項稽核結果供快速掃讀；可切換滿版暖色 3D 病房，病房顏色不隨介面配色改變。
 
-依據兩份專案內 skill：
-
-- `.claude/skills/apple-design/SKILL.md`：動態（spring、可中斷、速度延續）、材質與層次、字體、設計原則
-- `.claude/skills/ui-ux-pro-max/`：無障礙與互動檢查清單、圖示規範、Next.js 準則（查詢指令見文末）
+設計參考 Apple Human Interface Guidelines 的動態（spring、可中斷、速度延續）、材質與層次、字體原則，以及 WCAG 的無障礙與互動要求；具體規則以本文為準。
 
 token 實作在 `frontend/src/app/globals.css` 的 `@theme`；元件只用語意 token，禁止任意色碼與 inline style。
 
@@ -114,24 +111,24 @@ token 實作在 `frontend/src/app/globals.css` 的 `@theme`；元件只用語意
 
 ### 重新產生場景模組
 
-在專案根目錄執行（Blender 為使用者已安裝的應用程式，不另裝套件）。所有腳本都可加 `--view straight|tilted` 選擇視角，預設 straight；輸出目錄、算圖快取（`.cache/renders/<視角>/`）、校準檔（`sprite_calibration.<視角>.json`）都依視角分開。
+在專案根目錄執行（Blender 為使用者已安裝的應用程式，不另裝套件；以下 `blender` 指令須在 PATH 上，macOS 的位置是 `/Applications/Blender.app/Contents/MacOS/Blender`）。這些腳本只用於重新產生 `public/models/` 的素材，執行網站不需要。算圖裝置 `--device` 預設 `METAL`（macOS），其他平台改用 `CUDA`、`OPTIX` 或 `CPU`。所有腳本都可加 `--view straight|tilted` 選擇視角，預設 straight；輸出目錄、算圖快取（`.cache/renders/<視角>/`）、校準檔（`sprite_calibration.<視角>.json`）都依視角分開。
 
 1. 視角校準：輸出疊圖供人工檢查，加 `--write` 寫回該視角的設定檔。
 
    ```bash
-   /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python frontend/scripts/blender/calibrate_sprite.py -- <輸出資料夾> --view straight
+   blender --background --factory-startup --python frontend/scripts/blender/calibrate_sprite.py -- <輸出資料夾> --view straight
    ```
 
 2. 建置所有模組：可加 `--only baySpine bedShadow` 只建置指定模組。
 
    ```bash
-   /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python frontend/scripts/blender/build_ward_kit.py -- --view straight
+   blender --background --factory-startup --python frontend/scripts/blender/build_ward_kit.py -- --view straight
    ```
 
 3. 預覽組裝：`--source glb` 的結果與網頁相同；同時另存 `.cache/preview/ward-preview-<視角>.blend`。
 
    ```bash
-   /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python frontend/scripts/blender/preview_ward.py -- --view straight --beds 10 --source glb --out <輸出.png>
+   blender --background --factory-startup --python frontend/scripts/blender/preview_ward.py -- --view straight --beds 10 --source glb --out <輸出.png>
    ```
 
 修改模組後要重新建置，並把該視角設定檔的 `assetVersion` 加 1，讓瀏覽器重新下載。修改兩個視角共用的道具時，兩個視角都要重建。
@@ -245,15 +242,3 @@ token 實作在 `frontend/src/app/globals.css` 的 `@theme`；元件只用語意
 - 驗證 0／1／10／40／100 床；在 375、1024、1440 寬度下檢查版面（桌機含大卡開啟狀態）；確認內容不被固定列遮住，並避開 safe area。
 - 以模擬方式檢查 `prefers-reduced-motion`、`prefers-reduced-transparency`、`prefers-contrast`。
 - 3D 場景：正視與斜視都要檢查；`?scene=2d` 與停用 WebGL 時改用 2D 清單；100 床平移順暢；Network 面板只有同源請求（無 CDN）。
-
-## Skill 查詢指令
-
-在專案根目錄執行（使用系統內建的 `python3`，不另外安裝）：
-
-```bash
-python3 .claude/skills/ui-ux-pro-max/scripts/search.py "<關鍵字>" --domain ux
-```
-
-```bash
-python3 .claude/skills/ui-ux-pro-max/scripts/search.py "<關鍵字>" --stack nextjs
-```

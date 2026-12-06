@@ -1,6 +1,6 @@
 """模型服務錯誤 → 繁中可操作訊息。
 
-本模組不 import litellm（llm.md：只有 gateway 可 import）：LiteLLM 的例外類別由 gateway
+本模組不 import litellm（llm.md：只有 gateway 與其內部模組 import）：LiteLLM 的例外類別由 gateway
 組成 `ErrorCatalog` 傳入，這裡只負責比對規則與組出訊息。不回傳原始例外字串，只附遮蔽後的服務說明。
 """
 

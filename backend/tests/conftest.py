@@ -74,11 +74,11 @@ async def session(
 
 
 @pytest.fixture
-async def anonymous_client(
+async def client(
     session_factory: async_sessionmaker[AsyncSession],
     hospital_data_source: HospitalDataSource,
 ) -> AsyncIterator[AsyncClient]:
-    """未登入的 client。"""
+    """未登入的 client（業務 API 不需登入）。"""
 
     async def _override_get_db() -> AsyncIterator[AsyncSession]:
         async with session_factory() as db_session:
@@ -92,7 +92,13 @@ async def anonymous_client(
 
 
 @pytest.fixture
-async def client(anonymous_client: AsyncClient) -> AsyncClient:
+async def anonymous_client(client: AsyncClient) -> AsyncClient:
+    """`client` 的別名，用於強調測試情境是未登入。"""
+    return client
+
+
+@pytest.fixture
+async def signed_in_client(client: AsyncClient) -> AsyncClient:
     """已用測試帳密登入的 client（cookie 保存在 client 內）。"""
-    await sign_in(anonymous_client)
-    return anonymous_client
+    await sign_in(client)
+    return client

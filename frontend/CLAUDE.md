@@ -10,20 +10,6 @@
 - CLI 一律用專案內版本：`npm run <script>` 或 `npx <tool>`
 - 新增套件：`npm install --save-exact <pkg>`；`package-lock.json` 必須 commit
 
-### 初始化（已完成，保留供參考）
-
-於專案根目錄先在暫存目錄產生，再合併（保留既有 `CLAUDE.md`、`AGENTS.md`、`.npmrc`）：
-
-```bash
-npm_config_cache="$PWD/frontend/.npm-cache" npx create-next-app@latest frontend-init --ts --tailwind --eslint --app --src-dir --import-alias "@/*" --use-npm --skip-install --yes
-```
-
-```bash
-rsync -a --ignore-existing frontend-init/ frontend/ && rm -rf frontend-init && cd frontend && npm install
-```
-
-完成後套用下方「工具設定」。
-
 ### Next.js 16 注意事項
 
 - API 與慣例可能與既有認知不同，撰寫前先查 `node_modules/next/dist/docs/`（例：`error.tsx` 的重試 prop 為 `retry`）
@@ -113,51 +99,9 @@ frontend/
 - 純圖示按鈕需繁中 `aria-label`；裝飾性圖示加 `aria-hidden="true"`
 - 觸控區 ≥ 44×44px；互動元素加 `focus-ring`
 
-## 工具設定（初始化後套用）
+## 工具設定
 
-`tsconfig.json` 的 `compilerOptions` 加上 `"noUncheckedIndexedAccess": true`。
-
-`package.json` scripts 加上：
-
-```json
-{
-  "typecheck": "tsc --noEmit",
-  "format": "prettier --write .",
-  "gen:api": "openapi-typescript http://localhost:8000/openapi.json -o src/types/api.ts"
-}
-```
-
-`.prettierrc`：
-
-```json
-{
-  "plugins": ["prettier-plugin-tailwindcss"],
-  "tailwindStylesheet": "./src/app/globals.css"
-}
-```
-
-`eslint.config.mjs` 追加：
-
-```js
-{
-  rules: {
-    "@typescript-eslint/no-explicit-any": "error",
-    "no-console": ["warn", { allow: ["warn", "error"] }],
-    "max-params": ["error", 4],
-    "max-depth": ["error", 2],
-    complexity: ["error", 8],
-    "max-lines": ["error", { max: 300, skipBlankLines: true, skipComments: true }],
-  },
-},
-{
-  files: ["src/components/**/*.tsx", "src/app/**/*.tsx"],
-  rules: { "max-lines-per-function": ["error", { max: 150, skipBlankLines: true, skipComments: true }] },
-},
-{
-  files: ["src/lib/**/*.ts", "src/hooks/**/*.ts"],
-  rules: { "max-lines-per-function": ["error", { max: 30, skipBlankLines: true, skipComments: true }] },
-},
-```
+型別檢查（`strict`、`noUncheckedIndexedAccess`）、ESLint 規則（行數、複雜度、禁用 `any`）、Prettier（Tailwind class 排序）分別設定在 `tsconfig.json`、`eslint.config.mjs`、`.prettierrc`；`package.json` 提供 `typecheck`、`format`、`gen:api`（由後端 `/openapi.json` 產生 `src/types/api.ts`，後端須在 `localhost:8000` 執行）。
 
 ## 檢查
 

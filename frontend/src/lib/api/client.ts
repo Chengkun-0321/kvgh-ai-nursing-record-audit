@@ -5,7 +5,7 @@ import {
 } from "@/lib/auth";
 
 const BACKEND_UNREACHABLE_MESSAGE =
-  "無法連線到後端服務，請確認後端已啟動（預設 http://localhost:8000）";
+  "無法連線到後端服務，請稍後再試或聯絡系統管理者";
 
 /** 後端回應錯誤；`message` 為可直接顯示的繁中訊息（來自後端 `detail`）。 */
 export class ApiError extends Error {

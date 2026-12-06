@@ -124,7 +124,7 @@ def _bed_snapshot(
 ) -> BedSnapshot:
     ctx = context_from_history(source, history, target)  # 目標日已由呼叫端確認存在
     appearance = history.appearance_on(target)
-    # 入院日取自該日的病人檔（與原本病床總覽相同），而非最新一天的檔案
+    # 入院日取自該日的病人檔，而非最新一天的檔案
     patient_file = source.read_patient_file(target, ward_code, appearance.file_name)
     admission_date = _admission_date(admitted_at_text(patient_file))
     patient = PatientSummaryRead(

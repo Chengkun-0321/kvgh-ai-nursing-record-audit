@@ -17,7 +17,7 @@ source .venv/bin/activate && pip install -r requirements-dev.txt
 - `.venv/pip.conf` 讓 pip 快取也留在專案內（`backend/.pip-cache/`）
 - `pip`、`python`、`ruff`、`mypy`、`alembic`、`pytest` 一律在 `.venv` 啟用狀態下執行
 - 新增套件：寫入 `requirements.txt`（正式）或 `requirements-dev.txt`（開發，首行 `-r requirements.txt`），**以 `==` 鎖定版本**，再 `pip install -r requirements-dev.txt`
-- Python：程式碼以 3.12 語法為下限（本機 venv 為 3.12；Homebrew 移除 3.14 後重建）
+- Python：3.12（Docker 映像與本機 venv 皆為 3.12）
 - `pyproject.toml` 只放工具設定（ruff、mypy、pytest），不作為套件定義
 
 ## 核准依賴（其餘需先詢問）
@@ -35,13 +35,13 @@ backend/
 │   │   ├── deps.py      # 共用 Depends：get_db、get_settings…
 │   │   └── v1/
 │   │       ├── router.py
-│   │       └── endpoints/   # patients.py、audit_findings.py、llm_configs.py…
+│   │       └── endpoints/   # wards.py、patient_audits.py、raw_patients.py、llm_configs.py、auth.py…
 │   ├── core/            # config.py、logging.py、security.py、exceptions.py、enums.py、constants.py（models／schemas 共用的長度上限）
 │   ├── db/              # base.py（Base、mixin、naming convention）、session.py
 │   ├── models/          # SQLAlchemy ORM
 │   ├── schemas/         # Pydantic（Create / Update / Read 分開）
 │   ├── crud/            # DB 存取，唯一直接操作 session 的層
-│   ├── services/        # 商業邏輯：audit/、llm/、ingestion/
+│   ├── services/        # 商業邏輯：audit/、llm/、hospital_data/（ingestion/ 為規劃）
 │   └── prompts/         # Jinja2 prompt 模板（版本化）
 ├── alembic/
 ├── alembic.ini
@@ -101,13 +101,13 @@ backend/
 
 ## 啟動（開發）
 
-首次：`cp .env.example .env`，填入 `LLM_KEY_ENCRYPTION_KEY`（產生方式見 `.env.example`）。之後：
+首次：`cp .env.example .env`，填入 `LLM_KEY_ENCRYPTION_KEY`（產生方式見 `.env.example`）與 `DEMO_LOGIN_USERNAME`、`DEMO_LOGIN_PASSWORD`（必填，缺少時無法啟動）。之後：
 
 ```bash
 source .venv/bin/activate && alembic upgrade head && uvicorn app.main:app --reload --port 8000
 ```
 
-也可用 `.claude/launch.json` 的 `backend` 設定啟動。Homebrew 升級若移除 venv 所用的 Python 版本，venv 會整個失效，需依上方步驟重建。
+系統 Python 升級若移除 venv 所用的版本，venv 會失效，需依上方步驟重建。
 
 ## 檢查
 

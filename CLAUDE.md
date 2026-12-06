@@ -43,7 +43,7 @@
 
 - 直接 import `openai`、`anthropic` 等模型 SDK（一律經 LiteLLM gateway）
 - 全域安裝：`pip install --user`、`sudo pip`、`npm -g`、`brew install`、`corepack enable` 等
-- commit `.env`、API key、`backend/data/` 或任何病患資料
+- commit `.env`、API key、`backend/data/` 或未去識別化的病患資料（根目錄 `data/` 為已確認去識別化的院方資料，可進版控，見 [git-workflow.md](docs/conventions/git-workflow.md)）
 - 在 log、例外訊息輸出姓名、病歷號、身分證字號等識別資料
 - 未經同意新增依賴（核准清單見 [backend/CLAUDE.md](backend/CLAUDE.md)、[frontend/CLAUDE.md](frontend/CLAUDE.md)）
 - 修改與任務無關的程式碼；修改已 commit 的 Alembic migration
@@ -52,8 +52,13 @@
 ## 目錄
 
 ```
+├── README.md         # 專案說明、啟動與部署入口
 ├── backend/          # FastAPI 標準結構 → backend/CLAUDE.md
 ├── frontend/         # Next.js App Router 標準結構 → frontend/CLAUDE.md
+├── data/             # 院方去識別化資料（<YYYYMMDD>/<病房>/），後端唯讀
+├── deploy/           # nginx 設定（容器內與主機 HTTPS 範本）
+├── scripts/dev.sh    # 本機一鍵啟動／關閉前後端（npm start／stop）
+├── docker-compose.yml
 └── docs/
     ├── conventions/  # 各主題規範
     ├── glossary.md   # 領域詞彙中英對照
@@ -66,7 +71,7 @@
 |---|---|
 | Docker 容器化與 Linux 部署 | [deployment-docker.md](docs/deployment-docker.md) |
 | 任何程式撰寫 | [clean-code.md](docs/conventions/clean-code.md)、[architecture.md](docs/conventions/architecture.md) |
-| 前端 UI、樣式、動畫 | [ui-design.md](docs/conventions/ui-design.md)（依據 `.claude/skills/apple-design`、`.claude/skills/ui-ux-pro-max`） |
+| 前端 UI、樣式、動畫 | [ui-design.md](docs/conventions/ui-design.md) |
 | 新增／修改稽核規則 | [audit-rules.md](docs/conventions/audit-rules.md)、[llm.md](docs/conventions/llm.md) |
 | 稽核流程、稽核週期、執行狀態 | [ADR 0011](docs/adr/0011-audit-module.md)、[architecture.md](docs/conventions/architecture.md) |
 | LLM 呼叫、prompt、模型設定 | [llm.md](docs/conventions/llm.md)、[security-privacy.md](docs/conventions/security-privacy.md) |
@@ -76,7 +81,7 @@
 | commit、branch | [git-workflow.md](docs/conventions/git-workflow.md) |
 | 記錄架構決策 | [docs/adr/README.md](docs/adr/README.md) |
 
-## 常用指令（初始化後適用）
+## 常用指令
 
 一鍵啟動／關閉前後端（於專案根目錄；背景執行，PID 與 log 在 `.run/`，實作見 `scripts/dev.sh`）：
 
@@ -133,7 +138,8 @@ npm run gen:api
 - R04 是否把「跌倒危險」「移動能力」視為需要追蹤的異常項目（程式目前不排除；`audit-rules.md` 原列「防跌」為排除項目）
 - R05、R07 所需的院方資料：轉出／轉入摘要、給藥執行紀錄
 - R01、R03 的選項清單與「不適用」狀態
-- 夜間批次排程機制
+- 夜間批次排程機制（預定每天 02:00 稽核前一天，假設院方 01:59 前傳完資料；尚未實作）
 - 正式的使用者登入與權限（目前網頁為 demo 固定帳密、API 不需登入，見 [ADR 0015](docs/adr/0015-demo-login.md)、[ADR 0016](docs/adr/0016-api-without-login.md)）
 - 候選稽核項目（R08–R11）是否納入第一版
 - 接真實資料後的 PHI 外送政策（見 [ADR 0002](docs/adr/0002-llm-phi-policy.md)）
+- 各規則細節的待確認事項見 [audit-rules.md](docs/conventions/audit-rules.md)「待確認」

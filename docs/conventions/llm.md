@@ -3,7 +3,8 @@
 ## 唯一出口
 
 - 所有 LLM 呼叫只經 `app/services/llm/gateway.py`
-- 禁止在其他地方 import `litellm`、`openai`、`anthropic` 等 SDK；唯一例外是 `services/llm/chatgpt_auth.py` 可 import `litellm.llms.chatgpt`，只用於 ChatGPT 訂閱登入（見 [ADR 0006](../adr/0006-llm-config-settings.md)）
+- `litellm` 只在 gateway 及其拆出的內部模組 import：`gateway.py`、`structured.py`（結構化輸出，經 `gateway.complete_structured` 對外）、`call_support.py`（兩者共用的參數與錯誤對照）；其他模組一律經 gateway 呼叫
+- 任何地方都不得直接 import `openai`、`anthropic` 等模型 SDK；上述三個模組以外也不得 import `litellm`，唯一例外是 `services/llm/chatgpt_auth.py` 可 import `litellm.llms.chatgpt`，只用於 ChatGPT 訂閱登入（見 [ADR 0006](../adr/0006-llm-config-settings.md)）
 - 模型名稱不寫死在程式，由使用者設定：DB 分開存 `provider` 與 `model`，由 `services/llm/providers.py` 組成 LiteLLM 格式 `prefix/model`
 - LiteLLM 在 import 時會下載模型價格表；`services/llm/__init__.py` 設定 `LITELLM_LOCAL_MODEL_COST_MAP=True` 改用內建價格表（內網）
 
@@ -20,7 +21,7 @@
   | `ollama` | 本地・Ollama | `ollama_chat/` | 不使用 | 選填（預設 `http://localhost:11434`） |
   | `openai_compatible` | 本地・OpenAI 相容 | `openai/` | 選填 | 必填 |
 
-  前端 `lib/llmProviders.ts` 的欄位規則須與 `services/llm/providers.py` 一致
+  欄位規則只定義在後端（`services/llm/providers.py`、`provider_catalog.py`），前端由 `GET /api/v1/llm-providers` 取得，不另外定義（ADR 0009）
 - 畫面上 Ollama 與 OpenAI 相容合併為一個選項「本地模型」：使用者只填伺服器位址（可留空＝Ollama 預設位址），後端依序試 `/api/tags`（Ollama）、`/v1/models`（OpenAI 相容，只填主機時自動補 `/v1`），以第一個成功的判斷類型；儲存時仍為 `ollama`／`openai_compatible`
 - 新增與編輯都用逐步工作表：選擇服務類型 → 連線設定 → 選擇模型 → 命名與確認
 - 「查詢可用模型」API（模型下拉選單），不讓使用者自己猜模型名稱：

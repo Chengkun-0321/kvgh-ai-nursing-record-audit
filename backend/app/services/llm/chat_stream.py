@@ -1,7 +1,7 @@
 """測試對話串流：把上游模型串流轉成 `delta`／`done`／`error` 事件，並確定性地關閉上游。
 
-本模組不 import litellm（llm.md：只有 gateway 可 import）：要攔截的例外類別與錯誤訊息
-由 gateway 以 `StreamContext` 傳入。
+本模組不 import litellm（llm.md：只有 gateway 與其內部模組 import）：
+要攔截的例外類別與錯誤訊息由 gateway 以 `StreamContext` 傳入。
 """
 
 import inspect

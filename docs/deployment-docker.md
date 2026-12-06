@@ -1,7 +1,5 @@
 # Docker Compose 部署
 
-> **狀態（2026-11-25）**：已改為 nginx 單一入口、瀏覽器同源呼叫的三容器架構，但**尚未在 Docker 上實測**（撰寫時的 Mac 沒有 Docker）。靜態與容器外檢查不等於部署驗證；nginx 轉送、映像建置、掛載權限與 `down`／`up` 後的資料保存，須在 Linux 主機依本文步驟實測。範圍見文末「驗證範圍」。
-
 ## 背景
 
 本專案由 FastAPI 後端與 Next.js 16 前端組成。容器化將 Python 3.12、Node 22 與應用程式依賴固定在映像內，讓 Linux 主機不必重建本機 venv／Node 開發環境。後端使用現有 `requirements.txt`，前端使用 `package-lock.json` 與 `npm ci`，不新增應用程式依賴。
@@ -125,8 +123,6 @@ docker compose up -d
 
 瀏覽器的 `/api/v1/...` 會經同一入口送往後端；Server Component 仍呼叫 `http://backend:8000/api/v1/...`。更換部署主機 IP、網域或入口 port 不需重新 build 前端，不需設定 CORS，也不需在使用者電腦開放 8000 或前端內部的 3000。
 
-首次從舊架構升級時，因前端產物需改為同源，仍須執行一次 `docker compose build frontend && docker compose up -d`；之後只改入口位址或 port 不需重建。
-
 本 Compose 提供 HTTP 反向代理，沒有 TLS。若前方另有 HTTPS 終止代理，前端相對 API 路徑會沿用瀏覽器的 HTTPS 來源；目前 nginx 以 `$scheme` 傳送它收到的連線協定，不會自動信任外部傳入的協定標頭，須依受信任代理拓樸另外評估。
 
 ## 網域與 HTTPS（主機已有 nginx 與網域憑證時）
@@ -176,13 +172,13 @@ docker compose up -d
 
 憑證到期由主機既有的憑證續期流程負責，本專案不處理。若憑證檔換了路徑，須同步修改此設定並 reload。復原方式：刪除 `/etc/nginx/conf.d/kvgh-audit-https.conf` 並 reload，再把 `.env` 改回 `FRONTEND_BIND_ADDRESS=0.0.0.0`、`FRONTEND_PORT=<PUBLIC_PORT>` 後 `docker compose up -d`。
 
-## 從 Mac 搬移既有 SQLite 與憑證
+## 從另一台主機搬移既有 SQLite 與憑證
 
-搬移資料前，Linux 應使用與 Mac 資料庫相容的專案版本。不要讓兩個後端同時操作同一份 SQLite；不要只複製正在寫入的 `app.db`，否則可能漏掉 WAL 內資料。
+搬移資料前，目的主機應使用與來源資料庫相容的專案版本。不要讓兩個後端同時操作同一份 SQLite；不要只複製正在寫入的 `app.db`，否則可能漏掉 WAL 內資料。
 
-**先選對資料庫檔。** 容器固定使用 `/app/data/app.db`。Mac 上 `npm run start:main` 用的是 `backend/data/main.db`，而 `app.db` 可能停在其他功能分支的 migration；把這種 `app.db` 帶到 main 版本，後端會因 `Can't locate revision` 停止（2026-11-25 以本機 `app.db` 實測即如此）。要部署 main 分支時，打包前先在 Mac 確認版本（於 `backend/`，`DATABASE_URL` 指向要搬的檔案後執行 `.venv/bin/python -m alembic current`），並在 Linux 解壓後把要用的檔案改名為 `app.db`（例：`mv backend/data/main.db backend/data/app.db`，原 `app.db` 先改名備份）。
+**先選對資料庫檔。** 容器固定使用 `/app/data/app.db`。本機開發可能有多個 DB 檔（例如 `npm run start:main` 使用 `backend/data/main.db`），停在其他分支 migration 的 DB 帶到部署版本，後端會因 `Can't locate revision` 停止。打包前先在來源主機確認版本（於 `backend/`，`DATABASE_URL` 指向要搬的檔案後執行 `.venv/bin/python -m alembic current`），並在目的主機解壓後把要用的檔案改名為 `app.db`（例：`mv backend/data/main.db backend/data/app.db`，原 `app.db` 先改名備份）。
 
-1. 在 Mac 專案根目錄停止既有服務（若由其他方式啟動，須另行停止該後端），再打包整個資料目錄：
+1. 在來源主機的專案根目錄停止既有服務（若由其他方式啟動，須另行停止該後端），再打包整個資料目錄：
 
    ```bash
    npm stop
@@ -194,7 +190,7 @@ docker compose up -d
 
    封存檔包含 DB、SQLite 附屬檔及可能存在的 ChatGPT 登入憑證；另傳的 `.env` 含原 Fernet 金鑰。使用受控帳號與加密傳輸，勿提交或公開分享這些檔案。此操作不含根目錄院方 `data/`，該目錄須另行搬移。
 
-2. 以下以 Linux 使用預設 `BACKEND_DATA_DIR=./backend/data`、已依首次部署建立目錄為例。**還原會替換部署使用的資料及機密設定；先停服務並保留原內容。** 在 Linux 專案根目錄執行：
+2. 以下以目的主機使用預設 `BACKEND_DATA_DIR=./backend/data`、已依首次部署建立目錄為例。**還原會替換部署使用的資料及機密設定；先停服務並保留原內容。** 在目的主機的專案根目錄執行：
 
    ```bash
    docker compose down
@@ -205,7 +201,7 @@ docker compose up -d
    cp /home/deploy/kvgh-backend.env backend/.env
    ```
 
-   若使用自訂資料路徑，請對應調整備份與解壓位置。備份 `.env` 的檔名同樣被 `.gitignore` 與 `.dockerignore` 排除。保留原 `LLM_KEY_ENCRYPTION_KEY`，不要重新產生；Mac `.env` 中的絕對路徑會由 Compose 覆寫。檢查模型設定內儲存的位址：Mac 的 `localhost`／區網 IP 可能需要在網頁設定頁更新。
+   若使用自訂資料路徑，請對應調整備份與解壓位置。備份 `.env` 的檔名同樣被 `.gitignore` 與 `.dockerignore` 排除。保留原 `LLM_KEY_ENCRYPTION_KEY`，不要重新產生；來源 `.env` 中的絕對路徑會由 Compose 覆寫。檢查模型設定內儲存的位址：來源主機的 `localhost`／區網 IP 可能需要在網頁設定頁更新。
 
 3. 確認資料歸屬與容器 UID/GID 一致（見下節），再啟動：
 
@@ -253,4 +249,4 @@ chown -R 1000:1000 backend/data
 - `backend/.env` 透過容器環境提供機密，擁有 Docker 管理權限者仍可查看；此配置未提供 Docker secrets、磁碟加密、自動備份、容器內 TLS（HTTPS 由主機 nginx 處理，見「網域與 HTTPS」）或監控告警。
 - 原先存在 DB 的 Ollama／OpenAI 相容服務位址可能是 `localhost`；容器內 `localhost` 指自己，須改成容器可達的主機／院內服務位址。Linux 上不假設 `host.docker.internal` 自動可用。
 - 基底映像使用版本系列標籤，未鎖定 digest；重建可能取得新版系統套件或間接依賴。正式環境應保留已驗證映像與資料備份，以便回復。
-- 驗證範圍（2026-11-25，Mac、無 Docker）：執行前端 lint、型別檢查，使用 Python 解析 Compose YAML 並檢查三個服務、唯一 port、空字串 build arg、CORS 預設與依賴條件；另於容器外驗證 API client 的空字串／未設定值與伺服器位址，以及空 CORS 清單的 middleware 行為。**未驗證**：Docker 映像建置、實際 Compose 插值與啟動、nginx 語法與端到端轉送、非 root 與 bind mount 權限、healthcheck、`down` 後重新 `up` 的資料保存。部署主機仍須依上述步驟實測。
+- 驗證範圍：已在 Linux 主機依本文步驟以 Docker Compose 部署並運作。院內無網路 VM 的離線部署（映像以 `docker save`／`docker load` 搬移）尚未驗證。

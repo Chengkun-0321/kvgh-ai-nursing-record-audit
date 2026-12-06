@@ -67,6 +67,7 @@ services/
 │   ├── views.py           # ORM → 回應結構
 │   ├── labels.py          # 狀態、週期、可否執行的繁中文字
 │   ├── clock.py           # 「今天」（Asia/Taipei）、已結束的稽核日、預設稽核日（ADR 0012）
+│   ├── running.py         # 程序內的「稽核中」登記（記憶體，行程結束即消失）
 │   └── rules/
 │       ├── base.py        # AuditRule Protocol、Availability、AuditInput
 │       ├── r01_admission_course.py … r07_medication_followup.py
@@ -91,6 +92,7 @@ services/
 │   ├── redaction.py       # 服務錯誤說明的金鑰遮蔽
 │   ├── chatgpt_auth.py    # ChatGPT 訂閱的裝置碼登入（唯一可 import litellm 內部模組的例外）
 │   ├── login_poll_thread.py  # 裝置碼登入的輪詢執行緒：專屬 daemon 執行緒、名額上限（不 import litellm）
+│   └── codex_version.py   # ChatGPT 模型清單帶的 Codex 用戶端版本（查 npm，失敗時用備援值）
 ├── hospital_data/         # 院方每日資料（只讀、不入庫，見 ADR 0010）
 │   ├── source.py          # 唯一開啟院方資料檔的模組：路徑驗證、快取
 │   ├── index.py           # 由各日 patientlist 整理病人出現紀錄、統一床號
@@ -98,46 +100,47 @@ services/
 │   ├── labs.py            # 檢驗報告解析、去重、檢驗矩陣
 │   ├── timeline.py        # 跨日合併、篩選、依日分組
 │   ├── patients.py        # 病房清單、病人清單、病人摘要、原文
+│   ├── times.py           # 院方時間字串解析（無時區，視為台北時間）
 │   └── raw_data_service.py  # endpoint 呼叫的入口（同步 I/O 放到 thread）
+├── auth.py                # Demo 登入：帳密比對、session token 簽發與驗證（只保護網頁，ADR 0016）
 ├── ward_board.py          # 首頁病床總覽：院方讀取（thread）＋批次查詢最新稽核結果
-├── ward_board_status.py   # 病床狀態、進度、待處理發現（純函式，不碰 DB）
-└── ingestion/
-    ├── sources.py         # DataSource Protocol、LocalFixtureSource、RelaySource
-    ├── importer.py        # 驗證 → 正規化 → 入庫
-    └── normalizers.py
+└── ward_board_status.py   # 病床狀態、進度、待處理發現（純函式，不碰 DB）
 ```
+
+- **規劃、尚未實作**：中繼站匯入（`services/ingestion/`），見 [data-ingestion.md](data-ingestion.md)。目前院方資料由 `hospital_data/` 直接讀檔。
 
 - 稽核目前只有單項執行入口：`AuditService.run_rule`（病患頁按鈕與一鍵稽核，經 API 呼叫）與 `get_day_overview`。
 - **規劃、尚未實作**：`run_daily_audit(business_date)` 批次入口與排程（ADR 0011 決策 7，排程機制待決）。
 - 規則細節見 [audit-rules.md](audit-rules.md)；LLM 見 [llm.md](llm.md)；匯入見 [data-ingestion.md](data-ingestion.md)；流程與稽核週期見 [ADR 0011](../adr/0011-audit-module.md)
 
-### 預期核心資料表
+### 資料表
 
 | 表                    | 用途                                                 |
 | --------------------- | ---------------------------------------------------- |
-| `ingestion_batches`   | 每次匯入的來源、日期、檔案 checksum、狀態            |
-| `ingestion_errors`    | 單筆驗證失敗紀錄                                     |
-| 病患／紀錄相關表      | **待院方 JSON 格式確定後設計**                       |
 | `audit_runs`          | 一次稽核執行：病患、規則、稽核日、狀態、判定、摘要、`details`、模型、prompt 版本、輸入 sha256、token、成本、耗時。重跑新增一列，不覆蓋（ADR 0011） |
 | `audit_findings`      | 一次執行中的發現：項目、判定、訊息，以及通過核對的 Evidence（JSON） |
 | `llm_configs`         | 使用者設定的模型（API key 加密存放）                 |
 | `llm_system_prompts`  | 共用 system prompt，每次儲存為一個新版本             |
-| `setting_change_logs` | 設定變更操作紀錄                                     |
+| `setting_change_logs` | 設定變更操作紀錄（`actor` 待正式登入後填入）         |
+
+院方病患與紀錄不入庫（ADR 0010）。中繼站匯入若實作，預計新增 `ingestion_batches`（每次匯入的來源、日期、checksum、狀態）與 `ingestion_errors`（單筆驗證失敗）。
 
 ## 前端（Next.js App Router 標準結構）
 
 目錄見 [frontend/CLAUDE.md](../../frontend/CLAUDE.md)。
 
-### 頁面（初步）
+### 頁面
 
 | 路由                     | 內容                                                                                                                                                               |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/`                      | 病房地圖：Blender 場景模組依床數組成的 3D 場景搭配病床素材，可拖曳及縮放 50–200%；依最嚴重 Verdict 顯示光暈並篩選（淡化其餘床位）；點選病床於右側（手機為 bottom sheet）顯示病患摘要與稽核結果 |
-| `/patients/[patientKey]` | 病患頁面：病患摘要、各規則稽核結果（手動觸發，依稽核日顯示）、Evidence 原文；API 為 `GET /api/v1/patients/{patient_key}/audits`、`POST …/rules/{rule_code}/runs`。前端實作中，以 ADR 0011 為準 |
+| `/login`                 | Demo 登入頁（[ADR 0015](../adr/0015-demo-login.md)）；其餘頁面未登入時導向此頁 |
+| `/`                      | 病床總覽：預設病患清單，每列顯示 R01–R07 稽核狀態，可切換 3D 病房（Blender 場景模組依床數組成，可拖曳及縮放）；點選病床於右側（手機為 bottom sheet）顯示病患摘要與稽核結果；見 [ADR 0014](../adr/0014-home-patient-list.md) |
+| `/patients/[patientKey]` | 病患頁面：病患摘要、各規則稽核結果（手動觸發，依稽核日顯示）、Evidence 原文；API 為 `GET /api/v1/patients/{patient_key}/audits`、`POST …/rules/{rule_code}/runs`；見 ADR 0011 |
 | `/raw-data`              | 原始資料：左側病人清單（該病房所有日期出現過的病人），右側時間軸（可依起訖日與類別篩選）、檢驗總表（項目 × 採檢時間）、院方原文；狀態全在網址 query，見 [ADR 0010](../adr/0010-hospital-raw-data-viewer.md) |
 | `/settings/llm`          | LLM 模型設定：多組設定（同一時間一組使用中）、服務類型、API key（只顯示遮罩值）、ChatGPT 訂閱登入、共用 system prompt、串流測試對話；見 [ADR 0006](../adr/0006-llm-config-settings.md)、[ADR 0007](../adr/0007-llm-system-prompt.md) |
+| `/api-docs`              | API 說明：院方護理系統串接用的 3 支 API（[ADR 0016](../adr/0016-api-without-login.md)） |
 
-登入後的頁面放在 `app/(workspace)/`，共用工作區外框（頂列、側欄／底部分頁列）；登入頁（待決）之後放在此群組之外。UI 規範見 [ui-design.md](ui-design.md)。
+登入後的頁面放在 `app/(workspace)/`，共用工作區外框（桌機頂部導覽、手機頂列與底部分頁列）；登入頁 `app/login/` 在此群組之外。UI 規範見 [ui-design.md](ui-design.md)。
 
 ### 資料流
 
