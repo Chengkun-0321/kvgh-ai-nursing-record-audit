@@ -1,5 +1,6 @@
 import {
   BedIcon,
+  CodeIcon,
   FileTextIcon,
   GearIcon,
   type Icon,
@@ -29,6 +30,12 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     carriesPatient: true,
     icon: FileTextIcon,
     activePathPrefixes: ["/raw-data"],
+  },
+  {
+    label: "API 說明",
+    href: "/api-docs",
+    icon: CodeIcon,
+    activePathPrefixes: ["/api-docs"],
   },
   {
     label: "設定",

@@ -49,7 +49,8 @@ export function MobileTabBar() {
       aria-label="主要導覽"
       className="glass fixed inset-x-0 bottom-0 z-30 pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
-      <ul className="grid grid-cols-3 px-2 pt-1">
+      {/* 欄數跟著導覽項目數量，新增項目不必改這裡 */}
+      <ul className="grid auto-cols-fr grid-flow-col px-2 pt-1">
         {NAV_ITEMS.map((item) => (
           <li key={item.label}>
             <TabItem

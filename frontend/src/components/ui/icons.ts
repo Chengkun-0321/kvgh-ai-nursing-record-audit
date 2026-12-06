@@ -4,6 +4,7 @@ export type { Icon } from "@phosphor-icons/react/dist/lib/types";
 export { BedIcon } from "@phosphor-icons/react/dist/ssr/Bed";
 export { CaretLeftIcon } from "@phosphor-icons/react/dist/ssr/CaretLeft";
 export { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
+export { CodeIcon } from "@phosphor-icons/react/dist/ssr/Code";
 export { FileTextIcon } from "@phosphor-icons/react/dist/ssr/FileText";
 export { GearIcon } from "@phosphor-icons/react/dist/ssr/Gear";
 export { ListChecksIcon } from "@phosphor-icons/react/dist/ssr/ListChecks";
