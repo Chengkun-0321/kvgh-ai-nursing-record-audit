@@ -26,7 +26,7 @@
 | 住院       | `admission`           | 一次住院期間                                                            |
 | 護理長     | `head_nurse`          |                                                                         |
 | 護理師     | `nurse`               |                                                                         |
-| 目前使用者 | `current_user`        | 登入的使用者；目前為 demo 固定帳號（[ADR 0015](adr/0015-demo-login.md)），正式權限待決 |
+| 目前使用者 | `current_user`        | 登入網頁畫面的使用者；目前為 demo 固定帳號（[ADR 0015](adr/0015-demo-login.md)），API 不需登入（[ADR 0016](adr/0016-api-without-login.md)），正式權限待決 |
 | 登入狀態   | `session`             | 登入後由後端發出的簽章 cookie `kvgh_session`，有效期 `SESSION_MAX_AGE_SECONDS` |
 
 ## 護理紀錄與臨床資料

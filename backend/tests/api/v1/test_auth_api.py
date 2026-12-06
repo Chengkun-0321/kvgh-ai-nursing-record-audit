@@ -1,4 +1,4 @@
-"""Demo 登入 API：登入、登出、session 查詢，以及受保護 API 的 401。"""
+"""Demo 登入 API：登入、登出、session 查詢；其餘 API 不需登入（ADR 0016）。"""
 
 import time
 
@@ -11,7 +11,7 @@ from tests.auth_helpers import TEST_PASSWORD, TEST_USERNAME
 LOGIN = "/api/v1/auth/login"
 LOGOUT = "/api/v1/auth/logout"
 SESSION = "/api/v1/auth/session"
-PROTECTED = "/api/v1/wards"
+OPEN_APIS = ["/api/v1/wards", "/api/v1/llm-configs"]
 
 
 async def test_login_success_returns_username_and_httponly_cookie(
@@ -47,15 +47,20 @@ async def test_login_with_wrong_credentials_returns_401(
     assert "set-cookie" not in response.headers
 
 
-async def test_protected_api_without_login_returns_401(anonymous_client: AsyncClient) -> None:
-    response = await anonymous_client.get(PROTECTED)
+@pytest.mark.parametrize("path", OPEN_APIS)
+async def test_api_without_login_succeeds(anonymous_client: AsyncClient, path: str) -> None:
+    response = await anonymous_client.get(path)
 
-    assert response.status_code == 401
-    assert response.json() == {"detail": "請先登入"}
+    assert response.status_code == 200
 
 
-async def test_protected_api_after_login_succeeds(client: AsyncClient) -> None:
-    response = await client.get(PROTECTED)
+@pytest.mark.parametrize("path", OPEN_APIS)
+async def test_api_with_invalid_cookie_still_succeeds(
+    anonymous_client: AsyncClient, path: str
+) -> None:
+    anonymous_client.cookies.set(auth.SESSION_COOKIE_NAME, "garbage")
+
+    response = await anonymous_client.get(path)
 
     assert response.status_code == 200
 
@@ -93,7 +98,7 @@ async def test_token_with_forged_username_returns_401(anonymous_client: AsyncCli
         auth.SESSION_COOKIE_NAME, f"{forged_username}.{expires_at}.{signature}"
     )
 
-    response = await anonymous_client.get(PROTECTED)
+    response = await anonymous_client.get(SESSION)
 
     assert response.status_code == 401
 
@@ -114,12 +119,12 @@ async def test_expired_token_returns_401(anonymous_client: AsyncClient) -> None:
 async def test_malformed_token_returns_401(anonymous_client: AsyncClient, token: str) -> None:
     anonymous_client.cookies.set(auth.SESSION_COOKIE_NAME, token)
 
-    response = await anonymous_client.get(PROTECTED)
+    response = await anonymous_client.get(SESSION)
 
     assert response.status_code == 401
 
 
-async def test_logout_clears_cookie_and_blocks_protected_api(client: AsyncClient) -> None:
+async def test_logout_clears_cookie_and_ends_session(client: AsyncClient) -> None:
     response = await client.post(LOGOUT)
 
     assert response.status_code == 204
@@ -127,7 +132,7 @@ async def test_logout_clears_cookie_and_blocks_protected_api(client: AsyncClient
     assert set_cookie.startswith(f'{auth.SESSION_COOKIE_NAME}=""')
     assert "Max-Age=0" in set_cookie
     assert auth.SESSION_COOKIE_NAME not in client.cookies
-    assert (await client.get(PROTECTED)).status_code == 401
+    assert (await client.get(SESSION)).status_code == 401
 
 
 async def test_logout_without_login_returns_204(anonymous_client: AsyncClient) -> None:

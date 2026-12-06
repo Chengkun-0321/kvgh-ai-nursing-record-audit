@@ -6,7 +6,7 @@
 
 本專案由 FastAPI 後端與 Next.js 16 前端組成。容器化將 Python 3.12、Node 22 與應用程式依賴固定在映像內，讓 Linux 主機不必重建本機 venv／Node 開發環境。後端使用現有 `requirements.txt`，前端使用 `package-lock.json` 與 `npm ci`，不新增應用程式依賴。
 
-這份 Compose 配置使用 SQLite、手動稽核與現有的模型設定功能；登入為 demo 固定帳密（[ADR 0015](adr/0015-demo-login.md)），沒有排程或病房批次稽核。
+這份 Compose 配置使用 SQLite、手動稽核與現有的模型設定功能；網頁登入為 demo 固定帳密（[ADR 0015](adr/0015-demo-login.md)），後端 API 不需登入（[ADR 0016](adr/0016-api-without-login.md)），沒有排程或病房批次稽核。
 
 ## 架構與資料
 
@@ -29,7 +29,7 @@ Compose 以 `environment` 覆寫 `backend/.env` 的 `DATA_DIR=/app/data`、`DATA
 
 `CORS_ORIGINS` 預設為 `[]`。`backend/app/core/config.py` 的 `list[str]` 接受空清單，`backend/app/main.py` 直接交給 `CORSMiddleware`，沒有非空限制。middleware 對不帶 `Origin` 的請求直接放行；一般請求即使帶同源 `Origin` 仍會交給路由，只是不加跨來源授權標頭，瀏覽器同源請求不需要這些標頭。特殊跨來源情境才在根目錄設定 `CORS_ALLOWED_ORIGINS` JSON 陣列，精確列出協定、主機與連接埠，不得使用 `*`；只改 `backend/.env` 的 CORS 不會生效，因為 Compose 的 `environment` 優先。
 
-後端先執行 `alembic upgrade head`，成功後才以單一 worker 啟動 uvicorn。健康檢查使用映像內 Python GET `/openapi.json`：不需登入（`/api/v1/*` 未登入回 401，不能當健康檢查）、不依賴院方資料或外部 LLM，且 nginx 只轉送 `/api/`，此路徑不對外；成功後前端才啟動，nginx 等待後端健康與前端程序啟動。這只證明後端 HTTP 服務可回應，不代表 DB 查詢、院方資料或模型連線都正常；前端未就緒時入口可能短暫回 502。`depends_on` 的條件用於啟動，不會在後端日後變成 unhealthy 時自動停止其他服務。nginx 以 Docker 內建 DNS（`resolver 127.0.0.11 valid=10s`）在請求時解析 `backend`／`frontend`，單獨重建前端或後端容器、內網 IP 改變後，最多 10 秒內自動連到新容器，不必重啟 nginx。
+後端先執行 `alembic upgrade head`，成功後才以單一 worker 啟動 uvicorn。健康檢查使用映像內 Python GET `/openapi.json`：不需登入、不依賴院方資料或外部 LLM，且 nginx 只轉送 `/api/`，此路徑不對外；成功後前端才啟動，nginx 等待後端健康與前端程序啟動。這只證明後端 HTTP 服務可回應，不代表 DB 查詢、院方資料或模型連線都正常；前端未就緒時入口可能短暫回 502。`depends_on` 的條件用於啟動，不會在後端日後變成 unhealthy 時自動停止其他服務。nginx 以 Docker 內建 DNS（`resolver 127.0.0.11 valid=10s`）在請求時解析 `backend`／`frontend`，單獨重建前端或後端容器、內網 IP 改變後，最多 10 秒內自動連到新容器，不必重啟 nginx。
 
 三個容器的執行程序都不是 root。後端 builder 產生 wheel 並安裝到暫存前綴，runtime 只複製已安裝套件、程式、prompt 與 migration；編譯工具不進 runtime。runtime 安裝系統 `tzdata`，提供稽核使用的 Asia/Taipei 時區。前端只帶 standalone、`.next/static` 與 `public`，保留 3D 模型等本地資源。
 
@@ -246,7 +246,7 @@ chown -R 1000:1000 backend/data
 
 ## 已知限制與維運邊界
 
-- 登入只有 demo 等級（[ADR 0015](adr/0015-demo-login.md)）：單一共用帳號、無錯誤次數鎖定、無權限分級；未登入時頁面導向登入頁、API 回 401。正式上線前須依[資安與隱私規範](conventions/security-privacy.md)建立正式登入與權限。CORS 不能取代登入或網路存取限制。
+- 登入只有 demo 等級（[ADR 0015](adr/0015-demo-login.md)）：單一共用帳號、無錯誤次數鎖定、無權限分級；未登入時頁面導向登入頁，但**後端 API 不需登入**（[ADR 0016](adr/0016-api-without-login.md)）：nginx 轉送的 `/api/` 對任何能連到入口的人開放，包括模型設定與 system prompt 的修改。部署在可從外部連線的位置（例如上文的對外 HTTPS 入口）時，須另以網路層限制。正式上線前須依[資安與隱私規範](conventions/security-privacy.md)建立正式登入與權限。CORS 不能取代登入或網路存取限制。
 - SQLite 固定單 worker，不支援藉由增加後端副本擴展；執行中的稽核／登入狀態也在單一程序記憶體內。不要在稽核中任意重新建立後端容器。
 - ChatGPT token 明文留在 bind mount，主機管理者與可讀取備份的人仍能取得；掛載持久化不等於加密。接真實資料或共用主機前的評估見資安規範與 [ADR 0002](adr/0002-llm-phi-policy.md)、[ADR 0006](adr/0006-llm-config-settings.md)。
 - 院方資料以唯讀掛載，沒有新增寫回病歷的途徑；映像建置 context 的 `.dockerignore` 排除所有 `.env*`、資料目錄、DB、憑證與開發產物，後端亦只 COPY 明列的程式路徑。不要自行把敏感檔案放進程式碼或前端 `public/`。
