@@ -84,7 +84,7 @@ nginx ─▶ 安全格式 access log ─▶ logs/nginx/
 | `app.stop` | app | 後端正常關閉 | 被丟棄的 log 筆數（依佇列分列） |
 | `app.startup_failed` | app | preflight 任一步失敗（後端不會啟動） | 失敗步驟（`settings`／`import`／`migration`）、目前與目標的 migration 版本（有的話）、例外類型鏈與位置 |
 | `http.request` | app | 每個 `/api/` 請求結束 | method、路由樣板（不記 query；無對應路由記 `unmatched`）、status、duration_ms（一般請求到回應送完；串流到串流結束）、patient_key（路徑有的話）、`client_aborted`、串流另記 `stream_outcome`（`ok`／`error`／`aborted`） |
-| `llm.attempt` | app | 每一次應用層嘗試（第 1 次＋格式重試） | audit_id、rule、prompt_version、system_prompt_version、provider、model、attempt（第幾次／上限）、outcome（`ok`／`format_invalid`／`truncated`／`error`）、error_type、`error_status`、duration_ms、prompt_tokens、completion_tokens、finish_reason、格式錯誤的欄位位置與錯誤類型 |
+| `llm.attempt` | app | 每一次應用層嘗試（第 1 次＋格式重試） | audit_id、rule、prompt_version、system_prompt_version、provider、model、attempt（第幾次／上限）、outcome（`ok`／`format_invalid`／`truncated`／`error`）、error_type、`error_status`、queue_ms（排隊等並行上限與 ChatGPT 互斥的時間）、duration_ms（只含實際呼叫模型）、prompt_tokens、completion_tokens、finish_reason、格式錯誤的欄位位置與錯誤類型 |
 | `llm.stream_error` | app | 測試對話串流途中失敗（HTTP 已回 200） | config_id、error_type、error_status、已收到的字數 |
 | `llm.io` | llm | 每一次應用層嘗試 | audit_id、attempt、system_prompt_version、送出的 messages（**不含** system 訊息全文）、模型的完整原始輸出（含失敗的）；受 `LOG_LLM_CONTENT` 控制 |
 | `llm.system_prompt` | llm | 某版 system prompt 在該檔第一次出現時，由寫檔執行緒自動寫在 `llm.io` 之前 | system_prompt_version、全文 |
@@ -99,7 +99,7 @@ nginx ─▶ 安全格式 access log ─▶ logs/nginx/
 ### 欄位的限制說明
 
 - **`error_status` 不一定是閘道真正回的 HTTP 狀態碼**：LiteLLM 會自行設定（`APIConnectionError` 一律 500、`Timeout` 預設 408）。要和 `error_type` 一起看。
-- **`llm.attempt` 記應用層嘗試，不是實際 HTTP 次數**：LiteLLM 內部另有網路重試（`LLM_STRUCTURED_NUM_RETRIES`）；`duration_ms` 包含排隊等候同時數上限與內部重試的時間。
+- **`llm.attempt` 記應用層嘗試，不是實際 HTTP 次數**：LiteLLM 內部另有網路重試（`LLM_STRUCTURED_NUM_RETRIES`）；`duration_ms` 只含取得同時數上限後的模型呼叫（含 LiteLLM 內部重試），排隊時間在 `queue_ms`。
 - **來源只分 `api`／`batch`**：「一鍵稽核」在前端是並行呼叫多次單項 API（`useAuditRuns.ts` `createRunAll`），後端分不出來。
 - **正式環境的 Server Component 錯誤**，瀏覽器只拿得到通用訊息與 `digest`，沒有原始堆疊；用 `digest` 對照伺服器端的 Docker log。
 

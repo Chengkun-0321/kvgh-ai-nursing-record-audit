@@ -1,6 +1,7 @@
 """最外層 ASGI 追蹤、HTTP 狀態及串流完成／中斷測試。"""
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -188,3 +189,80 @@ def test_route_template_adds_api_prefix_for_included_routers(
     """FastAPI 子路由的 route.path 只有相對路徑；紀錄補上 /api/v1。"""
     assert _route_template(SimpleNamespace(path=route_path)) == expected
     assert _route_template(None) == "unmatched"
+
+
+_NGINX_ID = "0123456789abcdef0123456789abcdef"
+
+
+async def _call_with_raw_headers(
+    app: LoggedFastAPI, headers: list[tuple[bytes, bytes]]
+) -> dict[str, str]:
+    """httpx 不允許含換行的標頭值，改以 ASGI scope 直接帶入原始標頭。"""
+    scope: Scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/api/patients/k",
+        "raw_path": b"/api/patients/k",
+        "query_string": b"",
+        "headers": headers,
+        "client": ("127.0.0.1", 1),
+        "server": ("test", 80),
+    }
+    body = b""
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: Message) -> None:
+        nonlocal body
+        if message["type"] == "http.response.body":
+            body += message.get("body", b"")
+
+    await app(scope, receive, send)
+    result: dict[str, str] = json.loads(body)
+    return result
+
+
+@pytest.mark.parametrize(
+    ("header", "reused"),
+    [
+        (_NGINX_ID, True),
+        ("123e4567-e89b-12d3-a456-426614174000", True),
+        (None, False),
+        (_NGINX_ID[:-1], False),
+        (_NGINX_ID + "0", False),
+        ("g" * 32, False),
+        (_NGINX_ID.upper(), False),
+        ("abc def", False),
+        (_NGINX_ID + "\r\nX-Evil: 1", False),
+        ("x" * 5000, False),
+    ],
+)
+async def test_incoming_request_id_header_validated(
+    tmp_path: Path, header: str | None, reused: bool
+) -> None:
+    runtime = make_runtime(tmp_path, Clock())
+    runtime.start()
+    take_over_loggers(runtime)
+    app = LoggedFastAPI()
+    app.add_api_route("/api/patients/{patient_key}", _patient, methods=["GET"])
+    raw = [(b"x-request-id", header.encode("latin-1"))] if header is not None else []
+    try:
+        response = await _call_with_raw_headers(app, raw)
+        runtime.queues["A"].join()
+    finally:
+        runtime.stop()
+    [event] = [
+        item
+        for item in read_lines(tmp_path / "2026-12-07" / "app.jsonl")
+        if item["event"] == "http.request"
+    ]
+    assert event["request_id"] == response["request_id"]
+    if reused:
+        assert event["request_id"] == header
+    else:
+        assert event["request_id"] != header
+        assert len(event["request_id"]) == 36 and event["request_id"].count("-") == 4

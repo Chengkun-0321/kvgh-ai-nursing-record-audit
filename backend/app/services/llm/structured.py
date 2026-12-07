@@ -24,6 +24,7 @@ from app.services.llm.call_support import (
     CHATGPT_INSTRUCTIONS_LOCK,
     LITELLM_ERRORS,
     AttemptLog,
+    AttemptState,
     PreparedCall,
     apply_chatgpt_instructions,
     describe_error,
@@ -156,7 +157,9 @@ async def _run_attempts[T: BaseModel](
     history: list[dict[str, str]] = [{"role": "user", "content": prompt}]
     for attempt in range(1, attempt_log.max_attempts + 1):
         with attempt_log.record(attempt, history) as state:
-            response = await _call_model(attempt_log.call, attempt_log.system_prompt, history)
+            response = await _call_model(
+                attempt_log.call, attempt_log.system_prompt, history, state
+            )
             state.response = response
             state.output = _message_text(response)
             usage.add(response)
@@ -187,8 +190,13 @@ async def _call_model(
     call: PreparedCall,
     system_prompt: SystemPromptForCall | None,
     history: list[dict[str, str]],
+    state: AttemptState,
 ) -> Any:
-    """非串流呼叫，受 `LLM_MAX_CONCURRENCY` 限制；ChatGPT 指示的互斥只在這裡。"""
+    """非串流呼叫，受 `LLM_MAX_CONCURRENCY` 限制；ChatGPT 指示的互斥只在這裡。
+
+    取得上限（ChatGPT 另含互斥）後才在 `state.model_started` 記下時間，
+    讓 log 能分開「排隊」與「模型實際耗時」。
+    """
     request: dict[str, Any] = {
         "messages": prepend_system_prompt(history, system_prompt),
         "response_format": {"type": "json_object"},
@@ -198,8 +206,10 @@ async def _call_model(
     try:
         async with gate:
             if call.config.provider != LlmProvider.CHATGPT:
+                state.model_started = time.perf_counter()
                 return await litellm.acompletion(**request)
             async with CHATGPT_INSTRUCTIONS_LOCK:
+                state.model_started = time.perf_counter()
                 apply_chatgpt_instructions(system_prompt)
                 return await litellm.acompletion(**request)
     except LITELLM_ERRORS as exc:

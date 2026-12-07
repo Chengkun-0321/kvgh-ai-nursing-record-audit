@@ -114,10 +114,11 @@ if [ -z "$(read_value backend/.env LLM_KEY_ENCRYPTION_KEY)" ]; then
 fi
 
 # 新版本可能新增設定項目；列出來請人確認，不自動判斷是否必填。
+# sort 與 comm 固定用 C 語系：Ubuntu 26.04 的 uutils 在 UTF-8 語系下兩者排序規則不一致，comm 會中止。
 for env_file in .env backend/.env; do
-  missing="$(comm -23 \
-    <(grep -oE '^[A-Z_][A-Z0-9_]*' "$env_file.example" | sort -u) \
-    <(grep -oE '^[A-Z_][A-Z0-9_]*' "$env_file" | sort -u))"
+  missing="$(LC_ALL=C comm -23 \
+    <(grep -oE '^[A-Z_][A-Z0-9_]*' "$env_file.example" | LC_ALL=C sort -u) \
+    <(grep -oE '^[A-Z_][A-Z0-9_]*' "$env_file" | LC_ALL=C sort -u))"
   if [ -n "$missing" ]; then
     echo "提醒：$env_file.example 有、$env_file 沒有的設定（未設定時使用程式預設值）："
     printf '  %s\n' $missing

@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Sequence
@@ -39,6 +40,10 @@ logger = logging.getLogger(__name__)
 
 _API_PREFIX: Final = "/api/v1"
 _ALLOWED_METHODS: Final = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+# nginx 的 $request_id（32 位小寫十六進位）或標準 uuid；其他格式一律不採用
+_INCOMING_REQUEST_ID: Final = re.compile(
+    r"[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
 
 
 @asynccontextmanager
@@ -134,6 +139,20 @@ async def _handle_unexpected_error(_: Request, exc: Exception) -> JSONResponse:
     )
 
 
+def _resolve_request_id(scope: Scope) -> str:
+    """採用 nginx 傳入的 X-Request-ID 以便與 nginx access log 對照；格式不符則自行產生。"""
+    for name, value in scope.get("headers", []):
+        if name == b"x-request-id":
+            try:
+                candidate = value.decode("ascii")
+            except UnicodeDecodeError:
+                break
+            if _INCOMING_REQUEST_ID.fullmatch(candidate):
+                return str(candidate)
+            break
+    return str(uuid.uuid4())
+
+
 class RequestLoggingMiddleware:
     """包在 ServerErrorMiddleware 外，追蹤碼直到 500／串流本文結束才清除。"""
 
@@ -144,7 +163,7 @@ class RequestLoggingMiddleware:
         if scope["type"] != "http" or not scope["path"].startswith("/api/"):
             await self.app(scope, receive, send)
             return
-        request_id = str(uuid.uuid4())
+        request_id = _resolve_request_id(scope)
         scope.setdefault("state", {})["request_id"] = request_id
         token = request_id_var.set(request_id)
         exchange = _RequestExchange(scope, receive, send)

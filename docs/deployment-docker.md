@@ -299,7 +299,7 @@ jq 'select(.event == "app.startup_failed" or .level == "ERROR")' logs/2026-12-07
 
 第三個例子若遇當天最後一行殘缺，jq 會回報解析錯誤；確認是尾行後，先排除該行再查詢。
 
-nginx 的文字 access log 在 `logs/nginx/access-YYYY-MM-DD.log`，依序記時間、method、不含 query 的 URI、狀態碼、秒數耗時、upstream 狀態，不記 IP、Referer、User-Agent。容器以 `TZ=CST-8` 指定台北時間。含變數的檔案路徑使用既有 `/tmp` 作 root，停用寫入 buffer 並快取開啟檔案。nginx error log 仍送 stderr，由 Docker 保存，可能包含來源 IP 與原始請求行（含 query）；不在可直接帶走的 logs/ 中。
+nginx 的文字 access log 在 `logs/nginx/access-YYYY-MM-DD.log`，依序記時間、method、不含 query 的 URI、狀態碼、秒數耗時、upstream 狀態、request_id（最後一欄，與後端 log 的 `request_id` 相同，可用來對照同一筆請求），不記 IP、Referer、User-Agent。容器以 `TZ=CST-8` 指定台北時間。含變數的檔案路徑使用既有 `/tmp` 作 root，停用寫入 buffer 並快取開啟檔案。nginx error log 仍送 stderr，由 Docker 保存，可能包含來源 IP 與原始請求行（含 query）；不在可直接帶走的 logs/ 中。後端的 `client_aborted` 只反映串流回應；一般請求若用戶端中途斷線，nginx 記 499，後端仍可能照常完成（例如稽核仍會存檔）。
 
 三個服務的 Docker log 使用 `json-file`，每檔上限 50m、最多 5 檔；合計約 750 MB，不包含 logs/。容器重建後 Docker log 不保留；Next.js SSR 錯誤與 preflight 之前的啟動失敗仍只能從 Docker log 查。後端正常停止有 30 秒寬限排空 log 佇列，強制終止仍可能遺失最後幾秒。
 

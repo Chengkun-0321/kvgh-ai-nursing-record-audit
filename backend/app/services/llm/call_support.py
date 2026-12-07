@@ -205,6 +205,9 @@ class AttemptState:
     output: str = ""
     outcome: str = "error"
     format_errors: list[str] = field(default_factory=list)
+    # 取得並行上限（ChatGPT 另含指示互斥）、真正開始呼叫模型的 `time.perf_counter()`；
+    # 尚未取得時為 None（例如排隊期間就失敗）。
+    model_started: float | None = None
 
 
 @dataclass(frozen=True)
@@ -234,7 +237,14 @@ class AttemptLog:
             raise
         finally:
             fields = self._fields(attempt, state)
-            fields["duration_ms"] = round((time.perf_counter() - started) * 1000)
+            ended = time.perf_counter()
+            # duration_ms 只算實際呼叫模型；排隊（並行上限、ChatGPT 互斥）另記 queue_ms。
+            # 沒取得過上限就失敗時沒有分界點：整段算 duration_ms、不記 queue_ms。
+            if state.model_started is None:
+                fields["duration_ms"] = round((ended - started) * 1000)
+            else:
+                fields["queue_ms"] = round((state.model_started - started) * 1000)
+                fields["duration_ms"] = round((ended - state.model_started) * 1000)
             if error is not None:
                 fields["error_type"] = type(error).__name__
                 if (status := getattr(error, "status_code", None)) is not None:

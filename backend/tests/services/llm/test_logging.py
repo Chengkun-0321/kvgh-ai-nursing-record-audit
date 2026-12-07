@@ -1,5 +1,6 @@
 """模型事件約定：每次嘗試、原始內容、錯誤狀態與串流中斷。"""
 
+import asyncio
 import json
 import logging
 import time
@@ -249,3 +250,35 @@ def _assert_llm_file(path: Path, *, with_system_prompt: bool) -> None:
     else:
         assert prompts == []
     assert "secret-key-for-log-test" not in path.read_text()
+
+
+async def test_attempt_duration_excludes_queue_wait(
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """並行上限被占住時，等待時間記在 queue_ms，duration_ms 只算模型呼叫。"""
+    await create_config(session)
+    monkeypatch.setattr(structured.prompt_loader, "render_prompt", lambda *_args: "PROMPT")
+    settings = structured.get_settings().model_copy(update={"LLM_MAX_CONCURRENCY": 1})
+    monkeypatch.setattr(structured, "get_settings", lambda: settings)
+    queue_seconds, model_seconds = 0.3, 0.05
+
+    async def complete(**_kwargs: Any) -> SimpleNamespace:
+        await asyncio.sleep(model_seconds)
+        return _response(json.dumps(VALID_OUTPUT))
+
+    monkeypatch.setattr(structured.litellm, "acompletion", complete)
+    caplog.set_level(logging.INFO, logger="app")
+
+    gate = structured._GATE.for_running_loop(1)
+    await gate.acquire()  # 模擬另一個稽核正占著唯一的名額
+    task = asyncio.create_task(structured.complete_structured(session, REQUEST, RuleOutput))
+    await asyncio.sleep(queue_seconds)
+    gate.release()
+    await task
+
+    (attempt,) = [r for r in caplog.records if getattr(r, "event", None) == "llm.attempt"]
+    queue_ms, duration_ms = attempt.fields["queue_ms"], attempt.fields["duration_ms"]
+    assert queue_ms >= queue_seconds * 1000 * 0.8
+    assert model_seconds * 1000 * 0.8 <= duration_ms < queue_seconds * 1000 * 0.8

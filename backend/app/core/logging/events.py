@@ -24,7 +24,7 @@ EVENT_FIELDS = {
     "http.request": "method route status duration_ms patient_key client_aborted stream_outcome",
     "llm.attempt": (
         "rule prompt_version system_prompt_version provider model attempt max_attempts outcome "
-        "error_type error_status duration_ms prompt_tokens completion_tokens "
+        "error_type error_status queue_ms duration_ms prompt_tokens completion_tokens "
         "finish_reason format_errors"
     ),
     "llm.stream_error": "config_id error_type error_status received_chars",
