@@ -342,4 +342,4 @@ bash scripts/collect-diagnostics.sh
 - `backend/.env` 透過容器環境提供機密，擁有 Docker 管理權限者仍可查看；此配置未提供 Docker secrets、磁碟加密、自動備份、容器內 TLS（HTTPS 由主機 nginx 處理，見「網域與 HTTPS」）或監控告警。
 - 原先存在 DB 的 Ollama／OpenAI 相容服務位址可能是 `localhost`；容器內 `localhost` 指自己，須改成容器可達的主機／院內服務位址。Linux 上不假設 `host.docker.internal` 自動可用。
 - 基底映像使用版本系列標籤，未鎖定 digest；重建可能取得新版系統套件或間接依賴。正式環境應保留已驗證映像與資料備份，以便回復。
-- 驗證範圍：既有容器化版本曾在 Linux 主機以 Docker Compose 部署並運作；本次 log、限流與診斷新增功能僅完成靜態及模擬驗證，須完成上節容器驗收。院內無網路 VM 的離線部署（映像以 `docker save`／`docker load` 搬移）尚未驗證。
+- 驗證範圍：既有容器化版本曾在 Linux 主機以 Docker Compose 部署並運作；本次 log、限流與診斷新增功能僅完成靜態及模擬驗證，須完成上節容器驗收。院內無網路 VM 的離線部署（映像以 `docker save`／`docker load` 搬移）步驟見 [deployment-offline.md](deployment-offline.md)，尚未在真正的離線 VM 上驗證。

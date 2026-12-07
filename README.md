@@ -68,7 +68,7 @@ Docker 部署時的請求路徑（本機開發時瀏覽器直接連前端 3000�
 
 以 Docker Compose 部署（nginx、前端、後端三個容器，只有 nginx 對外開放 `FRONTEND_PORT`），步驟見 [deployment-docker.md](docs/deployment-docker.md)。
 
-院內 VM 沒有網路時，映像要在外部建好再搬入（`docker save`／`docker load`）；這個流程尚未驗證。
+院內 VM 沒有網路時，在外部用 `scripts/package-offline.sh` 打包成版本資料夾，帶進 VM 後執行其中的 `install.sh`（更新相同、退版用 `rollback.sh`），步驟見 [deployment-offline.md](docs/deployment-offline.md)；這個流程尚未在真正的離線 VM 上驗證。
 
 院內 VM 無法遠端查看，排查時到現場複製 log 資料夾（`<BACKEND_DATA_DIR>/logs/`）帶走，步驟見 [deployment-docker.md](docs/deployment-docker.md)「到醫院取 log」、設計見 [ADR 0018](docs/adr/0018-offline-logging.md)。
 
