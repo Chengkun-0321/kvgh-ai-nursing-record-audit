@@ -51,8 +51,8 @@ class DailyWriter:
                 except ValueError:
                     continue  # 上次斷電留下的殘缺列無法用來還原 prompt。
                 if isinstance(entry, dict) and entry.get("event") == "llm.system_prompt":
-                    version = entry.get("system_prompt_version")
-                    if isinstance(version, str) and isinstance(entry.get("content"), str):
+                    version = _version_key(entry.get("system_prompt_version"))
+                    if version is not None and isinstance(entry.get("content"), str):
                         versions.add(version)
         return versions
 
@@ -65,15 +65,15 @@ class DailyWriter:
 
     def _with_prompt(self, event: Snapshot) -> Snapshot:
         version = event.get("system_prompt_version")
+        key = _version_key(version)
         content = event.get("system_prompt")
-        if not isinstance(version, str) or not isinstance(content, str):
-            raise TypeError("模型全文缺少 system prompt 版本或內容")
-        if version not in self.prompt_versions:
-            prompt = {key: event[key] for key in ("ts", "level", "logger")}
+        # 沒有設定 system prompt（或該版本已清空）時沒有全文可記，照樣寫入 llm.io
+        if key is not None and isinstance(content, str) and key not in self.prompt_versions:
+            prompt = {name: event[name] for name in ("ts", "level", "logger")}
             prompt.update(event="llm.system_prompt", system_prompt_version=version, content=content)
             self._append(encode_event(prompt))
-            self.prompt_versions.add(version)
-        return {key: value for key, value in event.items() if key != "system_prompt"}
+            self.prompt_versions.add(key)
+        return {name: value for name, value in event.items() if name != "system_prompt"}
 
     def _append(self, line: str) -> None:
         if self.stream is None:
@@ -91,3 +91,10 @@ class DailyWriter:
                 self.runtime.open_paths.discard(self.path)
                 self.path = None
         self.runtime.maintenance_wakeup.set()
+
+
+def _version_key(version: object) -> str | None:
+    """system prompt 版本號（DB 為整數）統一成字串比對；沒有版本時為 None。"""
+    if isinstance(version, bool) or not isinstance(version, (int, str)):
+        return None
+    return str(version)
