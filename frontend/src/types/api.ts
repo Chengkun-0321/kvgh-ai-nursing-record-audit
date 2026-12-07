@@ -415,6 +415,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 取得每日自動稽核的設定、下次執行時間與將使用的模型 */
+        get: operations["get_audit_schedule_api_v1_audit_schedule_get"];
+        /** 更新每日自動稽核的開關與執行時間 */
+        put: operations["update_audit_schedule_api_v1_audit_schedule_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit-schedule/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出最近的批次稽核紀錄（新到舊） */
+        get: operations["list_audit_batch_runs_api_v1_audit_schedule_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -431,6 +466,48 @@ export interface components {
          * @enum {string}
          */
         AgeGroup: "young" | "middle" | "elder";
+        /**
+         * AuditBatchRunRead
+         * @description 一次批次稽核的紀錄。
+         */
+        AuditBatchRunRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Business Date
+             * Format: date
+             */
+            business_date: string;
+            /** Attempt */
+            attempt: number;
+            status: components["schemas"]["AuditBatchRunStatus"];
+            /** Status Label */
+            status_label: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Patient Count */
+            patient_count: number;
+            /** Executed Count */
+            executed_count: number;
+            /** Failed Count */
+            failed_count: number;
+            /** Reason */
+            reason: string | null;
+        };
+        /**
+         * AuditBatchRunStatus
+         * @description 一次批次稽核（某稽核日、所有病患）的狀態。
+         * @enum {string}
+         */
+        AuditBatchRunStatus: "RUNNING" | "COMPLETED" | "PARTIALLY_FAILED" | "FAILED" | "INTERRUPTED";
         /**
          * AuditCycle
          * @description 稽核週期：決定稽核日期與畫面上的呈現方式。
@@ -557,6 +634,34 @@ export interface components {
          * @enum {string}
          */
         AuditRunStatus: "COMPLETED" | "NOT_APPLICABLE" | "DATA_UNAVAILABLE" | "FAILED";
+        /**
+         * AuditScheduleRead
+         * @description 排程設定與目前狀態。
+         */
+        AuditScheduleRead: {
+            /** Enabled */
+            enabled: boolean;
+            /** Run Time */
+            run_time: string;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Llm Config Name */
+            llm_config_name: string | null;
+            /** Llm Model */
+            llm_model: string | null;
+            /** Behavior Note */
+            behavior_note: string;
+        };
+        /**
+         * AuditScheduleUpdate
+         * @description 更新排程設定（兩個欄位都要提供）。
+         */
+        AuditScheduleUpdate: {
+            /** Enabled */
+            enabled: boolean;
+            /** Run Time */
+            run_time: string;
+        };
         /**
          * AvailabilityRead
          * @description 規則在該日是否可執行，以及不可執行的原因（繁中）。
@@ -2338,6 +2443,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_audit_schedule_api_v1_audit_schedule_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditScheduleRead"];
+                };
+            };
+        };
+    };
+    update_audit_schedule_api_v1_audit_schedule_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditScheduleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditScheduleRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_audit_batch_runs_api_v1_audit_schedule_runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditBatchRunRead"][];
                 };
             };
             /** @description Validation Error */

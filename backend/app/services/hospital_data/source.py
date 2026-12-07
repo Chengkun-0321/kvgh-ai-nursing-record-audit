@@ -6,7 +6,7 @@
 
 import json
 import re
-from datetime import date
+from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Final
@@ -24,6 +24,7 @@ _WARD_CODE_PATTERN: Final = re.compile(WARD_CODE_PATTERN)
 _PATIENT_FILE_PATTERN: Final = re.compile(r"^[0-9A-Za-z_-]{1,64}\.json$")
 # 院方資料量小（每日每病房數十個檔），快取足以涵蓋數十天
 _CACHE_MAX_FILES: Final = 4096
+_NANOSECONDS_PER_SECOND: Final = 1_000_000_000
 
 WARD_NOT_FOUND_MESSAGE: Final = "查無此病房的院方資料"
 DATE_NOT_FOUND_MESSAGE: Final = "查無此日期的院方資料"
@@ -54,6 +55,22 @@ class HospitalDataSource:
             for p in date_dir.iterdir()
             if _WARD_CODE_PATTERN.match(p.name) and (p / PATIENT_LIST_FILE_NAME).is_file()
         )
+
+    def latest_modified_at(self, business_date: date) -> datetime | None:
+        """該日資料夾內最新的修改時間（UTC，含資料夾本身與其下所有檔案）；資料夾不存在時為 `None`。
+
+        排程用來判斷「上次批次開始後院方又補傳了檔案」。資料夾本身的修改時間也納入，
+        新增或刪除檔案時它會跟著更新。
+        """
+        date_dir = self._root / _folder_name(business_date)
+        if not date_dir.is_dir():
+            return None
+        try:
+            latest_ns = max(path.stat().st_mtime_ns for path in (date_dir, *date_dir.rglob("*")))
+        except OSError as error:
+            # 檢查後檔案被移除等 I/O 錯誤；不帶出含識別碼的檔案路徑
+            raise HospitalDataError(_UNREADABLE_MESSAGE) from error
+        return datetime.fromtimestamp(latest_ns / _NANOSECONDS_PER_SECOND, tz=UTC)
 
     def read_patient_list(self, business_date: date, ward_code: str) -> RawPatientList:
         """讀取該日該病房的 patientlist.json。"""

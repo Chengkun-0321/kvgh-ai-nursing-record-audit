@@ -70,6 +70,9 @@
 | 可稽核性 | `availability` | 四個值：`available`、`not_applicable`、`data_unavailable`、`day_not_ended`；最後一項由服務層判斷 |
 | 寬限期中 | `IN_GRACE` | R06 逐筆會診尚未到期且未見對應紀錄的狀態，該筆判定 `PASS`；不是可稽核性 |
 | 稽核發現   | `audit_finding`  | 一次執行中的一個發現（項目、判定、訊息、Evidence），對應 `audit_findings` 一列 |
+| 批次稽核   | `batch_audit`    | 對某一稽核日、所有病房與病患，只執行還沒完成的規則（最新一筆結果已確定者略過）；由排程觸發，沿用 `run_rule`（ADR 0017） |
+| 排程       | `audit_schedule` | 每日自動稽核的設定，對應 `audit_schedules` 單列：開關（預設關閉）與執行時間（台北時間，預設 02:00）；到時間稽核前一天，並往回補跑近 `AUDIT_SCHEDULE_LOOKBACK_DAYS`（預設 3）天沒跑完的日子 |
+| 批次紀錄   | `batch_run`      | 一次批次稽核，對應 `audit_batch_runs` 一列：稽核日、第幾次、狀態（`RUNNING`、`COMPLETED`、`PARTIALLY_FAILED`、`FAILED`、`INTERRUPTED`）、病患數、執行與失敗的項目數、原因；不是 `audit_run`（單項規則的執行） |
 | 判定       | `verdict`        | `PASS` / `WARNING` / `NEEDS_REVIEW`；`ERROR` 列舉保留，LLM 不產生（見 ADR 0011） |
 | 最嚴重判定 | `worst_verdict`  | 一床各規則最新一次已完成結果中最嚴重者，決定病床總覽的狀態（嚴重度排序見 `services/audit/severity.py`） |
 | 可稽核規則數 | `auditable_rule_count` | 病床總覽中所選日期已結束且規則可執行的數量；R06 範圍內只有寬限期中會診仍計入 |

@@ -21,7 +21,7 @@ export const SETTINGS_NAV_ITEMS: readonly SettingsNavItemConfig[] = [
   { label: "LLM 模型", href: "/settings/llm", icon: CpuIcon },
   { label: "稽核規則", href: null, icon: ShieldCheckIcon },
   { label: "使用者與權限", href: null, icon: UsersThreeIcon },
-  { label: "批次排程", href: null, icon: ClockCountdownIcon },
+  { label: "批次排程", href: "/settings/schedule", icon: ClockCountdownIcon },
 ];
 
 /** 判斷設定分頁是否為目前所在頁面（含其子路徑）。 */

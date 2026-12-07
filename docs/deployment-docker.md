@@ -4,7 +4,7 @@
 
 本專案由 FastAPI 後端與 Next.js 16 前端組成。容器化將 Python 3.12、Node 22 與應用程式依賴固定在映像內，讓 Linux 主機不必重建本機 venv／Node 開發環境。後端使用現有 `requirements.txt`，前端使用 `package-lock.json` 與 `npm ci`，不新增應用程式依賴。
 
-這份 Compose 配置使用 SQLite、手動稽核與現有的模型設定功能；網頁登入為 demo 固定帳密（[ADR 0015](adr/0015-demo-login.md)），後端 API 不需登入（[ADR 0016](adr/0016-api-without-login.md)），沒有排程或病房批次稽核。
+這份 Compose 配置使用 SQLite、每日自動稽核排程、手動稽核與現有的模型設定功能；網頁登入為 demo 固定帳密（[ADR 0015](adr/0015-demo-login.md)），後端 API 不需登入（[ADR 0016](adr/0016-api-without-login.md)）。
 
 ## 架構與資料
 
@@ -30,6 +30,21 @@ Compose 以 `environment` 覆寫 `backend/.env` 的 `DATA_DIR=/app/data`、`DATA
 後端先執行 `alembic upgrade head`，成功後才以單一 worker 啟動 uvicorn。健康檢查使用映像內 Python GET `/openapi.json`：不需登入、不依賴院方資料或外部 LLM，且 nginx 只轉送 `/api/`，此路徑不對外；成功後前端才啟動，nginx 等待後端健康與前端程序啟動。這只證明後端 HTTP 服務可回應，不代表 DB 查詢、院方資料或模型連線都正常；前端未就緒時入口可能短暫回 502。`depends_on` 的條件用於啟動，不會在後端日後變成 unhealthy 時自動停止其他服務。nginx 以 Docker 內建 DNS（`resolver 127.0.0.11 valid=10s`）在請求時解析 `backend`／`frontend`，單獨重建前端或後端容器、內網 IP 改變後，最多 10 秒內自動連到新容器，不必重啟 nginx。
 
 三個容器的執行程序都不是 root。後端 builder 產生 wheel 並安裝到暫存前綴，runtime 只複製已安裝套件、程式、prompt 與 migration；編譯工具不進 runtime。runtime 安裝系統 `tzdata`，提供稽核使用的 Asia/Taipei 時區。前端只帶 standalone、`.next/static` 與 `public`，保留 3D 模型等本地資源。
+
+## 每日自動稽核排程
+
+後端啟動後會在背景每 60 秒檢查一次是否有該稽核的日子（[ADR 0017](adr/0017-audit-schedule.md)）。**排程預設關閉**：部署後需登入網頁，到「設定 → 批次排程」開啟並確認執行時間（預設 02:00，台北時間）；設定存在資料庫，重啟後保留。排程使用「設定 → LLM 模型」中使用中的那組模型，沒有使用中的模型時批次會失敗。
+
+資料庫新增 `audit_schedules`、`audit_batch_runs` 兩張表，由啟動時的 `alembic upgrade head` 建立。下列環境變數皆有預設值，通常不需設定（寫在 `backend/.env`，範例見 `backend/.env.example`）：
+
+| 變數 | 預設 | 說明 |
+|---|---|---|
+| `AUDIT_SCHEDULER_POLL_SECONDS` | 60 | 背景工作每幾秒檢查一次 |
+| `AUDIT_SCHEDULE_LOOKBACK_DAYS` | 3 | 往回核對幾天；超過的日子不自動補跑 |
+| `AUDIT_SCHEDULE_MAX_ATTEMPTS` | 3 | 同一稽核日最多執行幾次（含第 1 次） |
+| `AUDIT_SCHEDULE_RETRY_MINUTES` | 30 | 批次有失敗時，距上次結束滿幾分鐘才重試 |
+
+批次的同時呼叫數沿用 `LLM_MAX_CONCURRENCY`。
 
 ## Linux 主機首次部署
 

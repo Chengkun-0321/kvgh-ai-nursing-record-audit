@@ -8,7 +8,7 @@
 院方每日 JSON（data/<YYYYMMDD>/<病房>/，只讀，不入庫，ADR 0010）
         │  services/hospital_data（跨日合併；稽核歸日依紀錄本身的時間，ADR 0011）
         │
-        ├─→ services/audit（手動觸發 AuditRule，ADR 0011）
+        ├─→ services/audit（手動觸發或每日排程批次執行 AuditRule，ADR 0011、ADR 0017）
         │        └─→ services/llm/gateway → LiteLLM → 使用者設定的模型
         │        ▼
         │   audit_runs（每次執行一列）＋ audit_findings（Verdict + Evidence）
@@ -68,6 +68,11 @@ services/
 │   ├── labels.py          # 狀態、週期、可否執行的繁中文字
 │   ├── clock.py           # 「今天」（Asia/Taipei）、已結束的稽核日、預設稽核日（ADR 0012）
 │   ├── running.py         # 程序內的「稽核中」登記（記憶體，行程結束即消失）
+│   ├── schedule_policy.py # 純函式：哪些稽核日該跑（開關、執行時間、往回天數、重試上限與間隔）、下次執行時間
+│   ├── batch_queue.py     # 號碼牌隊列：1 個排號者、固定數量工作者（`LLM_MAX_CONCURRENCY`）、容量為工作者 2 倍
+│   ├── batch.py           # AuditBatchRunner：批次稽核一天，只跑還沒完成的規則，結果寫入批次紀錄
+│   ├── scheduler.py       # 背景工作：每 `AUDIT_SCHEDULER_POLL_SECONDS` 秒檢查，逐日依序執行批次
+│   ├── schedule_service.py # 讀寫排程設定（寫入 `setting_change_logs`）、計算下次執行時間、列出批次紀錄
 │   └── rules/
 │       ├── base.py        # AuditRule Protocol、Availability、AuditInput
 │       ├── r01_admission_course.py … r07_medication_followup.py
@@ -109,8 +114,8 @@ services/
 
 - **規劃、尚未實作**：中繼站匯入（`services/ingestion/`），見 [data-ingestion.md](data-ingestion.md)。目前院方資料由 `hospital_data/` 直接讀檔。
 
-- 稽核目前只有單項執行入口：`AuditService.run_rule`（病患頁按鈕與一鍵稽核，經 API 呼叫）與 `get_day_overview`。
-- **規劃、尚未實作**：`run_daily_audit(business_date)` 批次入口與排程（ADR 0011 決策 7，排程機制待決）。
+- 單項執行入口為 `AuditService.run_rule`（病患頁按鈕與一鍵稽核，經 API 呼叫）與 `get_day_overview`；批次稽核由 `AuditBatchRunner` 逐項呼叫 `run_rule`，由 `AuditScheduler` 觸發（ADR 0017）。
+- 與排程相關的 `crud/audit_schedule.py`（排程設定與批次紀錄的 DB 讀寫）、`models/audit_schedule.py`（`AuditSchedule`、`AuditBatchRun`）、`schemas/audit_schedule.py`、`api/v1/endpoints/audit_schedule.py`（`GET`／`PUT /api/v1/audit-schedule`、`GET /api/v1/audit-schedule/runs`）依各層職責放在標準位置。
 - 規則細節見 [audit-rules.md](audit-rules.md)；LLM 見 [llm.md](llm.md)；匯入見 [data-ingestion.md](data-ingestion.md)；流程與稽核週期見 [ADR 0011](../adr/0011-audit-module.md)
 
 ### 資料表
@@ -119,6 +124,8 @@ services/
 | --------------------- | ---------------------------------------------------- |
 | `audit_runs`          | 一次稽核執行：病患、規則、稽核日、狀態、判定、摘要、`details`、模型、prompt 版本、輸入 sha256、token、成本、耗時。重跑新增一列，不覆蓋（ADR 0011） |
 | `audit_findings`      | 一次執行中的發現：項目、判定、訊息，以及通過核對的 Evidence（JSON） |
+| `audit_schedules`     | 每日自動稽核設定（單列）：`enabled`（預設關閉）、`run_time`（台北時間 HH:MM，預設 02:00） |
+| `audit_batch_runs`    | 每次批次稽核一列：稽核日、第幾次、狀態（執行中／完成／部分失敗／失敗／中斷）、開始與結束時間、病患數、執行與失敗的項目數、原因 |
 | `llm_configs`         | 使用者設定的模型（API key 加密存放）                 |
 | `llm_system_prompts`  | 共用 system prompt，每次儲存為一個新版本             |
 | `setting_change_logs` | 設定變更操作紀錄（`actor` 待正式登入後填入）         |
@@ -138,6 +145,7 @@ services/
 | `/patients/[patientKey]` | 病患頁面：病患摘要、各規則稽核結果（手動觸發，依稽核日顯示）、Evidence 原文；API 為 `GET /api/v1/patients/{patient_key}/audits`、`POST …/rules/{rule_code}/runs`；見 ADR 0011 |
 | `/raw-data`              | 原始資料：左側病人清單（該病房所有日期出現過的病人），右側時間軸（可依起訖日與類別篩選）、檢驗總表（項目 × 採檢時間）、院方原文；狀態全在網址 query，見 [ADR 0010](../adr/0010-hospital-raw-data-viewer.md) |
 | `/settings/llm`          | LLM 模型設定：多組設定（同一時間一組使用中）、服務類型、API key（只顯示遮罩值）、ChatGPT 訂閱登入、共用 system prompt、串流測試對話；見 [ADR 0006](../adr/0006-llm-config-settings.md)、[ADR 0007](../adr/0007-llm-system-prompt.md) |
+| `/settings/schedule`     | 批次排程設定：每日自動稽核的開關與執行時間、下次執行時間、排程將使用的模型、最近的批次紀錄；見 [ADR 0017](../adr/0017-audit-schedule.md) |
 | `/api-docs`              | API 說明：院方護理系統串接用的 3 支 API（[ADR 0016](../adr/0016-api-without-login.md)） |
 
 登入後的頁面放在 `app/(workspace)/`，共用工作區外框（桌機頂部導覽、手機頂列與底部分頁列）；登入頁 `app/login/` 在此群組之外。UI 規範見 [ui-design.md](ui-design.md)。

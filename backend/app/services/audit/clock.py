@@ -5,16 +5,27 @@
 """
 
 from collections.abc import Callable, Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from app.services.hospital_data.times import TAIPEI
 
 TodayProvider = Callable[[], date]
+NowProvider = Callable[[], datetime]
 
 
 def taipei_today() -> date:
     """台北時間的今天。"""
     return datetime.now(TAIPEI).date()
+
+
+def utc_now() -> datetime:
+    """目前時間（UTC）；排程與批次紀錄用，測試可注入固定時間。"""
+    return datetime.now(UTC)
+
+
+def taipei_date_of(now: datetime) -> date:
+    """某時刻在台北時間的日期。"""
+    return now.astimezone(TAIPEI).date()
 
 
 def is_day_ended(business_date: date, today: date) -> bool:

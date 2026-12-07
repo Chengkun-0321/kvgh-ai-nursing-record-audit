@@ -2,7 +2,13 @@
 
 from typing import Final
 
-from app.core.enums import AuditCycle, AuditRunStatus, AvailabilityState, Verdict
+from app.core.enums import (
+    AuditBatchRunStatus,
+    AuditCycle,
+    AuditRunStatus,
+    AvailabilityState,
+    Verdict,
+)
 
 AUDIT_RUN_STATUS_LABELS: Final[dict[AuditRunStatus, str]] = {
     AuditRunStatus.COMPLETED: "已完成",
@@ -30,4 +36,12 @@ AVAILABILITY_LABELS: Final[dict[AvailabilityState, str]] = {
     AvailabilityState.NOT_APPLICABLE: "當日無此事件",
     AvailabilityState.DATA_UNAVAILABLE: "院方尚未提供資料",
     AvailabilityState.DAY_NOT_ENDED: "當日尚未結束",
+}
+
+AUDIT_BATCH_RUN_STATUS_LABELS: Final[dict[AuditBatchRunStatus, str]] = {
+    AuditBatchRunStatus.RUNNING: "執行中",
+    AuditBatchRunStatus.COMPLETED: "完成",
+    AuditBatchRunStatus.PARTIALLY_FAILED: "部分失敗",
+    AuditBatchRunStatus.FAILED: "失敗",
+    AuditBatchRunStatus.INTERRUPTED: "中斷",
 }

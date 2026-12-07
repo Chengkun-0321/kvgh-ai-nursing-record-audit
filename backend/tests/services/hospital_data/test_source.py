@@ -1,6 +1,7 @@
 """院方資料來源：路徑驗證與檔案讀取。"""
 
-from datetime import date
+import os
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -78,3 +79,21 @@ def test_reads_patient_file_sections(hospital_data_source: HospitalDataSource) -
 )
 def test_normalize_bed_code(raw: str, expected: str) -> None:
     assert normalize_bed_code(raw, "W63") == expected
+
+
+def test_latest_modified_at_is_newest_file_in_date_folder(
+    hospital_data_source: HospitalDataSource, tmp_path: Path
+) -> None:
+    day_dir = tmp_path / "hospital_data" / "20260101"
+    old, new = 1_700_000_000, 1_700_003_600
+    for path in [day_dir, *day_dir.rglob("*")]:
+        os.utime(path, (old, old))
+    os.utime(day_dir / WARD_CODE / P1_FILE, (new, new))
+
+    assert hospital_data_source.latest_modified_at(DAY_1) == datetime.fromtimestamp(new, tz=UTC)
+
+
+def test_latest_modified_at_is_none_without_date_folder(
+    hospital_data_source: HospitalDataSource,
+) -> None:
+    assert hospital_data_source.latest_modified_at(date(2026, 1, 3)) is None

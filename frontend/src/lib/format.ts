@@ -67,3 +67,14 @@ export function formatTime(isoDateTime: string): string {
 export function formatSeconds(milliseconds: number): string {
   return `${(milliseconds / 1000).toFixed(1)} 秒`;
 }
+
+/** 後端的 UTC 時間可能不帶時區（naive）；補上 `Z` 後再解析，避免被當成瀏覽器本地時間。 */
+function parseUtc(isoDateTime: string): Date {
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(isoDateTime);
+  return new Date(hasZone ? isoDateTime : `${isoDateTime}Z`);
+}
+
+/** 將後端 UTC 時間以台北時間格式化為「2026/09/26 14:20」。 */
+export function formatUtcDateTime(isoDateTime: string): string {
+  return formatDateTime(parseUtc(isoDateTime));
+}

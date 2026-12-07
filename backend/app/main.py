@@ -1,5 +1,7 @@
 """建立 FastAPI app：middleware、exception handler、router。"""
 
+import asyncio
+import contextlib
 import logging
 import traceback
 from collections.abc import AsyncIterator, Sequence
@@ -10,18 +12,22 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.logging import configure_logging
-from app.db.session import dispose_engine
+from app.db.session import dispose_engine, get_session_factory
+from app.services.audit.batch import SessionFactory, interrupt_running_batches
+from app.services.audit.scheduler import start_audit_scheduler
+from app.services.hospital_data.source import HospitalDataSource
 from app.services.llm import chatgpt_auth
 
 logger = logging.getLogger(__name__)
 
 _API_PREFIX: Final = "/api/v1"
-_ALLOWED_METHODS: Final = ["GET", "POST", "PATCH", "DELETE"]
+_ALLOWED_METHODS: Final = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 # 例外鏈（raise … from …）最多記錄幾層；避免異常的循環參照造成無限迴圈
 _MAX_LOGGED_EXCEPTION_CHAIN: Final = 5
 
@@ -31,8 +37,25 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
     chatgpt_auth.configure_token_dir(settings.CHATGPT_TOKEN_DIR)
+    session_factory = get_session_factory()
+    await _interrupt_stale_batches(session_factory)
+    scheduler = start_audit_scheduler(
+        HospitalDataSource(settings.HOSPITAL_DATA_DIR), session_factory
+    )
     yield
+    scheduler.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await scheduler
     await dispose_engine()
+
+
+async def _interrupt_stale_batches(session_factory: SessionFactory) -> None:
+    # 上一個行程停止時仍在執行的批次改為「中斷」，排程下一輪會接著跑。
+    # 資料庫尚未升級（缺資料表）時不阻擋啟動，排程每輪檢查會再記錄錯誤
+    try:
+        await interrupt_running_batches(session_factory)
+    except SQLAlchemyError as error:
+        logger.error("無法標記中斷的批次稽核：error=%s", type(error).__name__)
 
 
 async def _handle_app_error(_: Request, exc: Exception) -> JSONResponse:

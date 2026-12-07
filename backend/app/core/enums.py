@@ -99,6 +99,16 @@ class AuditRunStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class AuditBatchRunStatus(StrEnum):
+    """一次批次稽核（某稽核日、所有病患）的狀態。"""
+
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    PARTIALLY_FAILED = "PARTIALLY_FAILED"
+    FAILED = "FAILED"
+    INTERRUPTED = "INTERRUPTED"  # 執行途中後端重新啟動
+
+
 class RuleCellState(StrEnum):
     """首頁逐項稽核格的顯示狀態；不改變執行紀錄或判定分級。"""
 

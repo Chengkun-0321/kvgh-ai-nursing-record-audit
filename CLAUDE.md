@@ -1,13 +1,14 @@
 # 高榮 AI 護理紀錄稽核系統（kvgh-ai-nursing-record-audit）
 
 使用 LLM 稽核護理師紀錄（入院護理評估、每日身體評估、過程紀錄、轉入／轉出摘要、給藥紀錄…）的完整性與一致性。
-流程：讀取院方病房資料 → 依稽核週期執行稽核規則（目前手動觸發）→ 產出附 Evidence 的稽核結果 → 護理師／護理長確認。
+流程：讀取院方病房資料 → 依稽核週期執行稽核規則（每日排程自動執行，也可在病患頁手動觸發）→ 產出附 Evidence 的稽核結果 → 護理師／護理長確認。
 
 > 目前階段：**領域運算與驗證一律在後端，前端只渲染**（[ADR 0009](docs/adr/0009-backend-owns-computation.md)）。
 > - **稽核模組已實作**（[ADR 0011](docs/adr/0011-audit-module.md)）：R01–R04、R06 可執行；R05、R07 為預留（院方資料不足，回「院方尚未提供資料」）。結果存入 `audit_runs`／`audit_findings`，病患頁手動觸發（單項與一鍵稽核）。稽核日必須已結束、R06 截至所選稽核日逐筆追蹤會診、（[ADR 0012](docs/adr/0012-audit-day-rules.md)）；入院規則（R01、R03）完成後可單項重新稽核、一鍵稽核不納入（[ADR 0013](docs/adr/0013-admission-rule-rerun.md)）。
 > - 首頁預設病患清單，每列顯示 R01–R07 七項稽核狀態，可切換 3D 病房並記住偏好（[ADR 0014](docs/adr/0014-home-patient-list.md)）；床位整體狀態與「已稽核 N／M 項」進度沿用 [ADR 0011](docs/adr/0011-audit-module.md) 決策 8。
 > - **後端 API 不需登入**，網頁畫面仍需 demo 登入；院方護理系統直接呼叫 API，說明見前端「API 說明」分頁（[ADR 0016](docs/adr/0016-api-without-login.md)）。
-> - **尚未做**：排程與整個病房的批次稽核；中繼站匯入（`services/ingestion`）。
+> - **排程已實作**（[ADR 0017](docs/adr/0017-audit-schedule.md)）：每天依設定時間稽核前一天，近 3 天內沒跑完的自動補跑；開關與時間在網頁「設定 → 批次排程」，預設關閉。
+> - **尚未做**：中繼站匯入（`services/ingestion`）。
 > - 院方資料（根目錄 `data/` 的去識別化資料）由後端直接讀檔、不入庫，見 [ADR 0010](docs/adr/0010-hospital-raw-data-viewer.md)。首頁顯示院方 W63 病房；可切換的滿版 3D 病房沿用 Blender 場景模組＋React Three Fiber。`/raw-data` 原始資料頁以時間軸、檢驗總表、原文檢視各病人所有日期的資料。
 > - LLM 模型設定見 [ADR 0006](docs/adr/0006-llm-config-settings.md)、[ADR 0007](docs/adr/0007-llm-system-prompt.md)。
 
@@ -138,7 +139,6 @@ npm run gen:api
 - R04 是否把「跌倒危險」「移動能力」視為需要追蹤的異常項目（程式目前不排除；`audit-rules.md` 原列「防跌」為排除項目）
 - R05、R07 所需的院方資料：轉出／轉入摘要、給藥執行紀錄
 - R01、R03 的選項清單與「不適用」狀態
-- 夜間批次排程機制（預定每天 02:00 稽核前一天，假設院方 01:59 前傳完資料；尚未實作）
 - 正式的使用者登入與權限（目前網頁為 demo 固定帳密、API 不需登入，見 [ADR 0015](docs/adr/0015-demo-login.md)、[ADR 0016](docs/adr/0016-api-without-login.md)）
 - 候選稽核項目（R08–R11）是否納入第一版
 - 接真實資料後的 PHI 外送政策（見 [ADR 0002](docs/adr/0002-llm-phi-policy.md)）

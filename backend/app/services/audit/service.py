@@ -56,6 +56,7 @@ _SKIPPED_STATUS: Final = {
     AvailabilityState.NOT_APPLICABLE: AuditRunStatus.NOT_APPLICABLE,
     AvailabilityState.DATA_UNAVAILABLE: AuditRunStatus.DATA_UNAVAILABLE,
 }
+_SETTLED_SKIP_STATUSES: Final = frozenset(_SKIPPED_STATUS.values())
 # 規則專屬欄位 = 輸出的其餘欄位，存入 details
 _COMMON_OUTPUT_FIELDS: Final = frozenset(RuleOutput.model_fields)
 
@@ -276,9 +277,19 @@ def _has_settled_admission_result(rule: AuditRule, latest: AuditRun | None) -> b
     )
 
 
-def _is_validation_failure(run: AuditRun) -> bool:
+def _is_validation_failure(run: AuditRun | AuditRunRead) -> bool:
     """LLM 輸出未通過格式或規則驗證（見 `runs.needs_review_run`）。"""
     return run.verdict == Verdict.NEEDS_REVIEW and bool(run.status_reason)
+
+
+def is_settled_run(run: AuditRunRead) -> bool:
+    """結果是否已確定、不需再跑：完成（輸出未通過驗證除外）、當日無此事件、院方尚未提供資料。
+
+    執行失敗與輸出未通過驗證不算已確定；批次稽核會再跑這些項目。
+    """
+    if run.status in _SETTLED_SKIP_STATUSES:
+        return True
+    return run.status == AuditRunStatus.COMPLETED and not _is_validation_failure(run)
 
 
 def _availability_read(availability: Availability) -> AvailabilityRead:

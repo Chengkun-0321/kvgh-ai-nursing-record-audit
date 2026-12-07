@@ -65,6 +65,16 @@ class Settings(BaseSettings):
     # R06：會診後幾日內要有相應紀錄；暫定值，院方待確認
     AUDIT_CONSULT_FOLLOWUP_DAYS: int = 1
 
+    # 每日自動稽核排程（開關與執行時間存在資料庫，由網頁設定）
+    # 背景工作每幾秒檢查一次是否有該跑的稽核日
+    AUDIT_SCHEDULER_POLL_SECONDS: int = Field(default=60, gt=0)
+    # 往回核對幾天（3＝前 3 天到昨天）；超過的日子不自動補跑
+    AUDIT_SCHEDULE_LOOKBACK_DAYS: int = Field(default=3, gt=0)
+    # 同一稽核日最多執行幾次（含第 1 次）；中斷後接著跑、資料補傳後重跑不算次數
+    AUDIT_SCHEDULE_MAX_ATTEMPTS: int = Field(default=3, gt=0)
+    # 批次有失敗時，距上次結束滿幾分鐘才重試
+    AUDIT_SCHEDULE_RETRY_MINUTES: int = Field(default=30, gt=0)
+
 
 @lru_cache
 def get_settings() -> Settings:

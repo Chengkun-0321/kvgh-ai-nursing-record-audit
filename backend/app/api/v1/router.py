@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
+    audit_schedule,
     auth,
     available_models,
     chatgpt_auth,
@@ -25,3 +26,4 @@ api_router.include_router(llm_system_prompts.router)
 api_router.include_router(wards.router)
 api_router.include_router(raw_patients.router)
 api_router.include_router(patient_audits.router)
+api_router.include_router(audit_schedule.router)
