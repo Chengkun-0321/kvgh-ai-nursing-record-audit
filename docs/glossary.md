@@ -143,6 +143,21 @@
 
 **待確認**：檢驗報告的 `TIME` 項目（12 位數字，推測為血糖測量時間）、項目名為空字串的檢驗（顯示為「（院方未提供項目名）」）。
 
+## 執行紀錄（log，見 [ADR 0018](adr/0018-offline-logging.md)）
+
+| 中文 | 英文識別字 | 說明 |
+|---|---|---|
+| log 資料夾 | `LOG_DIR` | 預設 `<DATA_DIR>/logs/`；每天一個子資料夾（台北日期），到醫院時整個複製帶走 |
+| log 事件 | `event` | 一行 JSON 的種類，例：`http.request`、`llm.attempt`、`audit.run`；欄位依事件白名單 |
+| 系統事件檔 | `app.jsonl` | 請求、稽核、批次、錯誤、啟動／關閉、瀏覽器錯誤 |
+| 模型全文檔 | `llm.jsonl` | 每次模型呼叫送出的訊息與原始輸出（`llm.io`），受 `LOG_LLM_CONTENT` 控制 |
+| 請求追蹤碼 | `request_id` | 一次 HTTP 請求；該請求內的所有 log 都帶同一個值 |
+| 批次追蹤碼 | `batch_id` | 一次批次稽核，等於 `audit_batch_runs.id` |
+| 稽核追蹤碼 | `audit_id` | 一次單項稽核，執行前產生並沿用為 `audit_runs.id`；串起該項的所有模型嘗試 |
+| 應用層嘗試 | `attempt` | 第 1 次呼叫與每次格式重試各算一次；不含 LiteLLM 內部的網路重試 |
+| 瀏覽器錯誤 | `frontend.error` | 前端經 `POST /api/v1/client-errors` 回報的錯誤 |
+| 啟動前檢查 | `preflight` | 容器啟動時依序驗證設定、匯入程式、DB migration；失敗寫 `app.startup_failed` |
+
 ## 資料匯入
 
 | 中文     | 英文識別字        | 說明               |

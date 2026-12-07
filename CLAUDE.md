@@ -8,6 +8,7 @@
 > - 首頁預設病患清單，每列顯示 R01–R07 七項稽核狀態，可切換 3D 病房並記住偏好（[ADR 0014](docs/adr/0014-home-patient-list.md)）；床位整體狀態與「已稽核 N／M 項」進度沿用 [ADR 0011](docs/adr/0011-audit-module.md) 決策 8。
 > - **後端 API 不需登入**，網頁畫面仍需 demo 登入；院方護理系統直接呼叫 API，說明見前端「API 說明」分頁（[ADR 0016](docs/adr/0016-api-without-login.md)）。
 > - **排程已實作**（[ADR 0017](docs/adr/0017-audit-schedule.md)）：每天依設定時間稽核前一天，近 3 天內沒跑完的自動補跑；開關與時間在網頁「設定 → 批次排程」，預設關閉。
+> - **執行紀錄（log）**（[ADR 0018](docs/adr/0018-offline-logging.md)）：院內 VM 無網路，log 寫成 JSON Lines 存在 `<DATA_DIR>/logs/<台北日期>/`（`app.jsonl` 系統事件、`llm.jsonl` 模型全文），保留 30 天，到醫院時複製 `logs/` 帶走。發事件用標準 logging 加 `extra={"event": …, "fields": {…}}`，欄位須在白名單內。
 > - **尚未做**：中繼站匯入（`services/ingestion`）。
 > - 院方資料（根目錄 `data/` 的去識別化資料）由後端直接讀檔、不入庫，見 [ADR 0010](docs/adr/0010-hospital-raw-data-viewer.md)。首頁顯示院方 W63 病房；可切換的滿版 3D 病房沿用 Blender 場景模組＋React Three Fiber。`/raw-data` 原始資料頁以時間軸、檢驗總表、原文檢視各病人所有日期的資料。
 > - LLM 模型設定見 [ADR 0006](docs/adr/0006-llm-config-settings.md)、[ADR 0007](docs/adr/0007-llm-system-prompt.md)。
@@ -75,6 +76,7 @@
 | 前端 UI、樣式、動畫 | [ui-design.md](docs/conventions/ui-design.md) |
 | 新增／修改稽核規則 | [audit-rules.md](docs/conventions/audit-rules.md)、[llm.md](docs/conventions/llm.md) |
 | 稽核流程、稽核週期、執行狀態 | [ADR 0011](docs/adr/0011-audit-module.md)、[architecture.md](docs/conventions/architecture.md) |
+| log、錯誤紀錄、到醫院取 log | [ADR 0018](docs/adr/0018-offline-logging.md)、[security-privacy.md](docs/conventions/security-privacy.md) |
 | LLM 呼叫、prompt、模型設定 | [llm.md](docs/conventions/llm.md)、[security-privacy.md](docs/conventions/security-privacy.md) |
 | 資料匯入（院方 JSON／中繼站）、原始資料頁 | [data-ingestion.md](docs/conventions/data-ingestion.md)、[ADR 0010](docs/adr/0010-hospital-raw-data-viewer.md) |
 | DB schema、migration | [backend/CLAUDE.md](backend/CLAUDE.md)、[ADR 0001](docs/adr/0001-sqlite-to-postgresql.md) |

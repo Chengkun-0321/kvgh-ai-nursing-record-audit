@@ -24,6 +24,18 @@ class Settings(BaseSettings):
     DATABASE_URL: str = f"sqlite+aiosqlite:///{DATA_DIR / 'app.db'}"
     DATA_DIR: Path = DATA_DIR
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
+    CLIENT_ERROR_MAX_PER_MINUTE: int = 60
+
+    # 離線執行紀錄（ADR 0018）：模型全文僅適用於已去識別化的院方資料
+    LOG_DIR: Path = DATA_DIR / "logs"
+    LOG_RETENTION_DAYS: int = Field(default=30, gt=0)
+    LOG_MAX_TOTAL_GB: float = Field(default=10, gt=0)
+    LOG_MIN_FREE_GB: float = Field(default=2, ge=0)
+    LOG_QUEUE_SIZE: int = Field(default=10000, gt=0)
+    LOG_LLM_QUEUE_SIZE: int = Field(default=200, gt=0)
+    LOG_LLM_CONTENT: bool = True
+    # 由 Docker 建置時帶入；本機開發為 unknown
+    APP_VERSION: str = "unknown"
 
     # LLM API key 以 Fernet 加密存 DB，金鑰只來自環境變數
     LLM_KEY_ENCRYPTION_KEY: SecretStr

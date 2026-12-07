@@ -94,7 +94,10 @@ async def _work[T](queue: "asyncio.Queue[T | None]", handle: Handle[T], tally: Q
         try:
             outcome = await handle(ticket)
         except Exception as error:
-            # handle 應自行轉成結果；這裡是最後防線，只記例外類型（訊息可能含病歷內容）
-            logger.error("批次號碼牌處理失敗：error=%s", type(error).__name__)
+            logger.error(
+                "error",
+                extra={"event": "error", "fields": {"where": "batch_queue.work"}},
+                exc_info=error,
+            )
             outcome = TicketOutcome.FAILED
         tally.record(outcome)

@@ -70,6 +70,8 @@ Docker 部署時的請求路徑（本機開發時瀏覽器直接連前端 3000�
 
 院內 VM 沒有網路時，映像要在外部建好再搬入（`docker save`／`docker load`）；這個流程尚未驗證。
 
+院內 VM 無法遠端查看，排查時到現場複製 log 資料夾（`<BACKEND_DATA_DIR>/logs/`）帶走，步驟見 [deployment-docker.md](docs/deployment-docker.md)「到醫院取 log」、設計見 [ADR 0018](docs/adr/0018-offline-logging.md)。
+
 ## 文件
 
 | 文件 | 內容 |

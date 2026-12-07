@@ -3,7 +3,8 @@
 import asyncio
 import contextlib
 import logging
-import traceback
+import time
+import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, Final
@@ -13,12 +14,22 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.exceptions import AppError
-from app.core.logging import configure_logging
+from app.core.log_context import request_id_var
+from app.core.logging import (
+    SAFE_SETTINGS,
+    configure_logging,
+    log_event,
+    shutdown_logging,
+    take_over_loggers,
+)
+from app.crud import llm_config as llm_config_crud
 from app.db.session import dispose_engine, get_session_factory
+from app.preflight import read_current_revision
 from app.services.audit.batch import SessionFactory, interrupt_running_batches
 from app.services.audit.scheduler import start_audit_scheduler
 from app.services.hospital_data.source import HospitalDataSource
@@ -28,25 +39,51 @@ logger = logging.getLogger(__name__)
 
 _API_PREFIX: Final = "/api/v1"
 _ALLOWED_METHODS: Final = ["GET", "POST", "PUT", "PATCH", "DELETE"]
-# 例外鏈（raise … from …）最多記錄幾層；避免異常的循環參照造成無限迴圈
-_MAX_LOGGED_EXCEPTION_CHAIN: Final = 5
 
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    chatgpt_auth.configure_token_dir(settings.CHATGPT_TOKEN_DIR)
-    session_factory = get_session_factory()
-    await _interrupt_stale_batches(session_factory)
-    scheduler = start_audit_scheduler(
-        HospitalDataSource(settings.HOSPITAL_DATA_DIR), session_factory
-    )
-    yield
-    scheduler.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await scheduler
-    await dispose_engine()
+    runtime = await asyncio.to_thread(configure_logging, settings)
+    try:
+        settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        chatgpt_auth.configure_token_dir(settings.CHATGPT_TOKEN_DIR)
+        session_factory = get_session_factory()
+        await _interrupt_stale_batches(session_factory)
+        scheduler = start_audit_scheduler(
+            HospitalDataSource(settings.HOSPITAL_DATA_DIR), session_factory
+        )
+        try:
+            await _log_start(session_factory)
+            take_over_loggers(runtime)
+            yield
+        finally:
+            scheduler.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await scheduler
+            await dispose_engine()
+    finally:
+        await asyncio.to_thread(shutdown_logging)
+
+
+async def _log_start(session_factory: SessionFactory) -> None:
+    settings = get_settings()
+    fields: dict[str, object] = {
+        "version": settings.APP_VERSION,
+        "migration_revision": None,
+        "llm_config_name": None,
+        "llm_model": None,
+        "settings": settings.model_dump(mode="json", include=set(SAFE_SETTINGS)),
+    }
+    try:
+        fields["migration_revision"] = await read_current_revision(settings)
+        async with session_factory() as session:
+            active = await llm_config_crud.get_active(session)
+            if active is not None:
+                fields.update(llm_config_name=active.name, llm_model=active.model)
+    except SQLAlchemyError as exc:
+        log_event("error", level=logging.ERROR, exc_info=exc, where="startup.metadata")
+    logger.info("app.start", extra={"event": "app.start", "fields": fields})
 
 
 async def _interrupt_stale_batches(session_factory: SessionFactory) -> None:
@@ -90,33 +127,118 @@ def _describe_validation_errors(errors: Sequence[Any]) -> str:
 async def _handle_unexpected_error(_: Request, exc: Exception) -> JSONResponse:
     # 前端不顯示 stack trace。log 只記例外類型與各層位置（檔名、行號、函式名），
     # 不記例外訊息、原始碼行文字與區域變數：它們可能帶有病患資料、API 金鑰或請求內容
-    logger.error("未預期的錯誤：%s", _describe_exception_chain(exc))
+    log_event("error", level=logging.ERROR, exc_info=exc, where="http.unexpected")
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "伺服器發生錯誤，請稍後再試"},
     )
 
 
-def _describe_exception_chain(exc: BaseException) -> str:
-    descriptions: list[str] = []
-    current: BaseException | None = exc
-    while current is not None and len(descriptions) < _MAX_LOGGED_EXCEPTION_CHAIN:
-        descriptions.append(f"{type(current).__name__}（{_describe_frames(current)}）")
-        current = current.__cause__ or current.__context__
-    return " ← 起因 ".join(descriptions)
+class RequestLoggingMiddleware:
+    """包在 ServerErrorMiddleware 外，追蹤碼直到 500／串流本文結束才清除。"""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+        request_id = str(uuid.uuid4())
+        scope.setdefault("state", {})["request_id"] = request_id
+        token = request_id_var.set(request_id)
+        exchange = _RequestExchange(scope, receive, send)
+        try:
+            await self.app(scope, exchange.receive, exchange.send)
+        except asyncio.CancelledError:
+            exchange.aborted = not exchange.completed
+            raise
+        finally:
+            try:
+                exchange.log()
+            finally:
+                request_id_var.reset(token)
 
 
-def _describe_frames(exc: BaseException) -> str:
-    # extract_tb 只取 frame 摘要；這裡只用 filename／lineno／name，不輸出 line 與 locals
-    frames = traceback.extract_tb(exc.__traceback__)
-    return " → ".join(f"{frame.filename}:{frame.lineno} {frame.name}" for frame in frames)
+class _RequestExchange:
+    def __init__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        self.scope, self._receive, self._send = scope, receive, send
+        self.started = time.perf_counter()
+        self.status = status.HTTP_500_INTERNAL_SERVER_ERROR
+        self.streaming = False
+        self.completed = False
+        self.completed_at: float | None = None
+        self.aborted = False
+
+    async def receive(self) -> Message:
+        message = await self._receive()
+        if message["type"] == "http.disconnect" and not self.completed:
+            self.aborted = True
+        return message
+
+    async def send(self, message: Message) -> None:
+        if message["type"] == "http.response.start":
+            self.status = message["status"]
+            headers = dict(message.get("headers", []))
+            self.streaming = headers.get(b"content-type", b"").startswith(b"text/event-stream") or (
+                b"content-length" not in headers
+                and self.scope["method"] != "HEAD"
+                and self.status not in {status.HTTP_204_NO_CONTENT, status.HTTP_304_NOT_MODIFIED}
+            )
+        if message["type"] == "http.response.body" and message.get("more_body", False):
+            self.streaming = True
+        try:
+            await self._send(message)
+        except OSError:
+            self.aborted = True
+            raise
+        if message["type"] == "http.response.body" and not message.get("more_body", False):
+            self.completed = True
+            self.completed_at = time.perf_counter()
+
+    def log(self) -> None:
+        if self.scope.get("state", {}).get("skip_access_log", False):
+            return
+        route = self.scope.get("route")
+        fields: dict[str, object] = {
+            "method": self.scope["method"],
+            "route": _route_template(route),
+            "status": self.status,
+            "duration_ms": round(
+                ((self.completed_at or time.perf_counter()) - self.started) * 1000, 3
+            ),
+            "client_aborted": self.aborted,
+        }
+        patient_key = self.scope.get("path_params", {}).get("patient_key")
+        if patient_key is not None:
+            fields["patient_key"] = patient_key
+        if self.streaming:
+            fields["stream_outcome"] = (
+                "completed" if self.completed and not self.aborted else "aborted"
+            )
+        logger.info("http.request", extra={"event": "http.request", "fields": fields})
+
+
+def _route_template(route: object) -> str:
+    """路由樣板（不含 query）；FastAPI 子路由只記得相對路徑，補上 API 前綴。"""
+    path = getattr(route, "path", None)
+    if not isinstance(path, str):
+        return "unmatched"
+    return path if path.startswith("/api/") else f"{_API_PREFIX}{path}"
+
+
+class LoggedFastAPI(FastAPI):
+    """保留 FastAPI 介面，將請求紀錄包在完整錯誤處理堆疊外。"""
+
+    def build_middleware_stack(self) -> ASGIApp:
+        """最外層包裝確保 500 handler 也能讀取 request_id。"""
+        return RequestLoggingMiddleware(super().build_middleware_stack())
 
 
 def create_app() -> FastAPI:
     """建立 FastAPI app。"""
-    configure_logging()
     settings = get_settings()
-    app = FastAPI(title="高榮 AI 護理紀錄稽核 API", lifespan=_lifespan)
+    app = LoggedFastAPI(title="高榮 AI 護理紀錄稽核 API", lifespan=_lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,

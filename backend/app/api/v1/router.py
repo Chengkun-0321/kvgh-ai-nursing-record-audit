@@ -7,6 +7,7 @@ from app.api.v1.endpoints import (
     auth,
     available_models,
     chatgpt_auth,
+    client_errors,
     llm_configs,
     llm_providers,
     llm_system_prompts,
@@ -27,3 +28,4 @@ api_router.include_router(wards.router)
 api_router.include_router(raw_patients.router)
 api_router.include_router(patient_audits.router)
 api_router.include_router(audit_schedule.router)
+api_router.include_router(client_errors.router)

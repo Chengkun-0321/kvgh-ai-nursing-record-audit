@@ -1,13 +1,21 @@
 """把核對後的結果組成 `AuditRun` 紀錄（不含 DB 操作；寫入在 crud、交易在 service）。"""
 
-from dataclasses import dataclass
+import logging
+import time
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
 from app.core.enums import AuditRunStatus, Verdict
+from app.core.log_context import audit_id_var, batch_id_var
 from app.models.audit import AuditFinding, AuditRun
 from app.schemas.llm_structured import LLMResult
 from app.services.audit.evidence import VerifiedOutput
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -112,3 +120,41 @@ def _meta_fields(meta: RunMeta) -> dict[str, object]:
         "cost_usd": meta.cost_usd,
         "duration_ms": meta.duration_ms,
     }
+
+
+@dataclass
+class RunTrace:
+    """稽核開始前的 UUID 與成功寫入的結果；未寫入時只回報失敗事件。"""
+
+    audit_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    run: AuditRun | None = None
+
+
+@contextmanager
+def trace_run(target: RunTarget) -> Iterator[RunTrace]:
+    """執行前綁定追蹤碼，結束事件送出後一律還原外層 context。"""
+    trace = RunTrace()
+    token = audit_id_var.set(str(trace.audit_id))
+    started = time.perf_counter()
+    try:
+        yield trace
+    finally:
+        try:
+            run = trace.run
+            logger.info(
+                "audit.run",
+                extra={
+                    "event": "audit.run",
+                    "fields": {
+                        "patient_key": target.patient_key,
+                        "rule": target.rule_code,
+                        "business_date": target.business_date.isoformat(),
+                        "status": run.status.value if run else AuditRunStatus.FAILED.value,
+                        "verdict": run.verdict.value if run and run.verdict else None,
+                        "duration_ms": round((time.perf_counter() - started) * 1000),
+                        "source": "batch" if batch_id_var.get() else "api",
+                    },
+                },
+            )
+        finally:
+            audit_id_var.reset(token)

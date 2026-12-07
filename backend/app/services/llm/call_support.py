@@ -5,9 +5,13 @@
 """
 
 import asyncio
+import logging
 import os
+import time
 import uuid
-from dataclasses import dataclass
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 import litellm
@@ -16,7 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.enums import LlmProvider
+from app.core.exceptions import LLMConnectionError
 from app.core.security import decrypt_secret
+from app.schemas.llm_structured import LLMRequest
 from app.services.llm import config_service, system_prompt_service
 from app.services.llm import error_messages as messages
 from app.services.llm.config_service import StoredLlmConfig
@@ -189,3 +195,84 @@ def lookup_mode_for(provider: LlmProvider, model_id: str) -> str | None:
     info = litellm.model_cost.get(prefixed) or litellm.model_cost.get(model_id)
     mode = info.get("mode") if isinstance(info, dict) else None
     return mode if isinstance(mode, str) else None
+
+
+@dataclass
+class AttemptState:
+    """一次應用層嘗試的回應與結果；不持有呼叫參數或機密。"""
+
+    response: Any = None
+    output: str = ""
+    outcome: str = "error"
+    format_errors: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class AttemptLog:
+    """在呼叫端同步發出事件，讓 handler 取得目前工作者的追蹤碼。"""
+
+    call: PreparedCall
+    request: LLMRequest
+    system_prompt: SystemPromptForCall | None
+    max_attempts: int
+
+    @contextmanager
+    def record(self, attempt: int, history: list[dict[str, str]]) -> Iterator[AttemptState]:
+        """每次嘗試各發一筆摘要與輸入輸出；例外只透過 exc_info 傳遞。"""
+        started = time.perf_counter()
+        state = AttemptState()
+        error: Exception | None = None
+        messages = [dict(message) for message in history if message["role"] != "system"]
+        try:
+            yield state
+        except Exception as exc:
+            error = (
+                exc.__cause__
+                if isinstance(exc, LLMConnectionError) and isinstance(exc.__cause__, Exception)
+                else exc
+            )
+            raise
+        finally:
+            fields = self._fields(attempt, state)
+            fields["duration_ms"] = round((time.perf_counter() - started) * 1000)
+            if error is not None:
+                fields["error_type"] = type(error).__name__
+                if (status := getattr(error, "status_code", None)) is not None:
+                    fields["error_status"] = status
+            logger = logging.getLogger(__name__)
+            logger.log(
+                logging.INFO if state.outcome == "ok" else logging.WARNING,
+                "llm.attempt",
+                extra={"event": "llm.attempt", "fields": fields},
+                exc_info=error,
+            )
+            content: dict[str, object] = {
+                "attempt": attempt,
+                "system_prompt_version": self.call.system_prompt_version,
+                "messages": messages,
+                "output": state.output,
+            }
+            if (prompt := system_prompt_content(self.system_prompt)) is not None:
+                content["system_prompt"] = prompt
+            logger.info("llm.io", extra={"event": "llm.io", "fields": content})
+
+    def _fields(self, attempt: int, state: AttemptState) -> dict[str, object]:
+        response = state.response
+        usage = getattr(response, "usage", None)
+        choices = getattr(response, "choices", None)
+        fields: dict[str, object] = {
+            "rule": self.request.rule_code,
+            "prompt_version": self.request.prompt_version,
+            "system_prompt_version": self.call.system_prompt_version,
+            "provider": self.call.config.provider.value,
+            "model": self.call.litellm_model,
+            "attempt": attempt,
+            "max_attempts": self.max_attempts,
+            "outcome": state.outcome,
+            "prompt_tokens": getattr(usage, "prompt_tokens", None),
+            "completion_tokens": getattr(usage, "completion_tokens", None),
+            "finish_reason": getattr(choices[0], "finish_reason", None) if choices else None,
+        }
+        if state.format_errors:
+            fields["format_errors"] = state.format_errors
+        return fields

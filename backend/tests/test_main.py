@@ -2,6 +2,7 @@ import asyncio
 import logging
 import traceback
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -10,6 +11,7 @@ from starlette.requests import Request
 
 from app import main
 from app.core.enums import AuditBatchRunStatus
+from app.core.logging import encode_event, snapshot_record
 from app.main import _handle_unexpected_error
 from app.models.audit_schedule import AuditBatchRun
 
@@ -43,12 +45,12 @@ async def test_unexpected_error_log_has_locations_but_no_message(
     assert error.__cause__ is not None
     cause_frame = traceback.extract_tb(error.__cause__.__traceback__)[-1]
 
-    with caplog.at_level(logging.ERROR, logger="app.main"):
+    with caplog.at_level(logging.ERROR, logger="app.core.logging"):
         response = await _handle_unexpected_error(Request({"type": "http"}), error)
 
     assert response.status_code == 500
     [record] = caplog.records
-    logged = record.getMessage()
+    logged = encode_event(snapshot_record(record))
     assert "RuntimeError" in logged
     assert "ValueError" in logged
     assert f"test_main.py:{cause_frame.lineno} _fail_with_sensitive_message" in logged
@@ -57,11 +59,15 @@ async def test_unexpected_error_log_has_locations_but_no_message(
     assert "sk-test" not in logged
     # 原始碼行文字（raise ValueError(...)）也不可出現
     assert "raise ValueError" not in logged
-    assert record.exc_info is None
+    assert record.exc_info is not None
+    assert record.exc_info[1] is error
+    assert record.event == "error"
 
 
 async def test_lifespan_interrupts_stale_batches_and_stops_scheduler(
-    session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     async with session_factory() as db:
         db.add(
@@ -84,6 +90,8 @@ async def test_lifespan_interrupts_stale_batches_and_stops_scheduler(
         finally:
             stopped.set()
 
+    settings = main.get_settings().model_copy(update={"LOG_DIR": tmp_path / "logs"})
+    monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(main, "get_session_factory", lambda: session_factory)
     monkeypatch.setattr(
         main, "start_audit_scheduler", lambda *_: asyncio.create_task(fake_scheduler())

@@ -99,7 +99,7 @@ start_backend() {
     fi
     .venv/bin/python -m alembic upgrade head
     # exec 讓 PID 檔記錄的就是 uvicorn 本身，關閉時才能直接送訊號
-    exec .venv/bin/python -m uvicorn app.main:app --reload --port "$BACKEND_PORT"
+    exec .venv/bin/python -m uvicorn app.main:app --reload --no-access-log --port "$BACKEND_PORT"
   ) >"$(log_file backend)" 2>&1 &
   echo $! >"$(pid_file backend)"
   wait_until_ready backend "$BACKEND_PORT"

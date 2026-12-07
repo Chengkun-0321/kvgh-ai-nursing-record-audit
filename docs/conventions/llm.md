@@ -50,7 +50,7 @@
 - 版本化：`llm_system_prompts` 只新增、不修改，每次儲存新增一個 `version`；內容相同時不新增版本；清空後不送 system 訊息，但仍記錄該版本號
 - API：`GET /api/v1/llm-system-prompts/current`、`POST /api/v1/llm-system-prompts`；上限 `LLM_SYSTEM_PROMPT_MAX_CHARS`
 - 儲存時帶 `base_version`（開始編輯時的版本）；已有較新版本時回 409，不覆寫；內容相同時不算衝突
-- 測試對話的 `done` 事件附 `system_prompt_version`；log 與變更紀錄只記版本號，不記內容
+- 測試對話的 `done` 事件附 `system_prompt_version`；變更紀錄與系統事件 log（`app.jsonl`）只記版本號，不記內容。例外：稽核呼叫的模型全文紀錄（`llm.jsonl`）每個檔案每版記一次全文（`llm.system_prompt`），見 [ADR 0018](../adr/0018-offline-logging.md)
 - ChatGPT 訂閱只送共用 system prompt，不帶 LiteLLM 內建的 Codex CLI 指示：
   - gateway 在呼叫前把環境變數 `CHATGPT_DEFAULT_INSTRUCTIONS` 設為共用 system prompt
   - 共用 system prompt 為空時移除這個環境變數，改回 Codex 內建指示（Codex 後端需要 instructions）
@@ -92,7 +92,7 @@ async def complete_structured[T: BaseModel](
 4. 渲染規則 prompt（`prompt_loader.render_prompt`，`StrictUndefined`，缺變數直接失敗）。`input_digest` 為渲染後 prompt 的 sha256，不存全文。
 5. 訊息順序：共用 system prompt（有設定時）→ 規則 prompt。
 6. 非串流呼叫 `litellm.acompletion`，帶 `response_format={"type": "json_object"}`，受 `LLM_MAX_CONCURRENCY` 限制。
-7. 以 `output_schema.model_validate_json` 驗證（先去除外層的 ```` ```json ```` 圍欄）。不符時把錯誤位置與錯誤類型（不含輸入值）附在對話中重試，最多 `LLM_MAX_RETRIES` 次。回應的 `finish_reason` 為 `length`（達輸出上限被截斷）時不做格式重試，直接以 `LLMOutputError`「模型輸出超過長度上限而被截斷…」結束：同一模型、同一輸入重試多半再被截斷，只會拖到逾時（2026-11-25 Ollama 模型單次輸出逾 4,800 tokens 未停的事件）。log 只記截斷時的輸出 token 數，不記內容。
+7. 以 `output_schema.model_validate_json` 驗證（先去除外層的 ```` ```json ```` 圍欄）。不符時把錯誤位置與錯誤類型（不含輸入值）附在對話中重試，最多 `LLM_MAX_RETRIES` 次。回應的 `finish_reason` 為 `length`（達輸出上限被截斷）時不做格式重試，直接以 `LLMOutputError`「模型輸出超過長度上限而被截斷…」結束：同一模型、同一輸入重試多半再被截斷，只會拖到逾時（2026-11-25 Ollama 模型單次輸出逾 4,800 tokens 未停的事件）。系統事件 log 只記截斷時的輸出 token 數與 `finish_reason`；模型原始輸出另記在 `llm.jsonl`（`llm.io`，受 `LOG_LLM_CONTENT` 控制，見 [ADR 0018](../adr/0018-offline-logging.md)）。
 8. 仍不符 → 拋出 `LLMOutputError`。
 9. 記錄 model、prompt_version、system_prompt_version、token 用量、成本（`litellm.completion_cost`，查不到時為 `None`，不影響結果）、耗時、attempts。
 

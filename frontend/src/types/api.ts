@@ -450,6 +450,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 回報瀏覽器錯誤 */
+        post: operations["report_client_error_api_v1_client_errors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -851,6 +868,37 @@ export interface components {
             expires_at?: string | null;
             /** Error Message */
             error_message?: string | null;
+        };
+        /**
+         * ClientErrorCreate
+         * @description 瀏覽器錯誤；字串的位元組上限在清理後套用。
+         */
+        ClientErrorCreate: {
+            /** Name */
+            name: string;
+            /** Message */
+            message: string;
+            /** Route */
+            route: string;
+            /** Digest */
+            digest?: string | null;
+            /** Frames */
+            frames?: components["schemas"]["ClientErrorFrame"][];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "boundary" | "global" | "window";
+        };
+        /**
+         * ClientErrorFrame
+         * @description 只接受堆疊位置，不接受原始碼與區域變數。
+         */
+        ClientErrorFrame: {
+            /** File */
+            file: string;
+            /** Line */
+            line: number;
         };
         /**
          * DraftField
@@ -2537,6 +2585,51 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    report_client_error_api_v1_client_errors_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientErrorCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 本文超過 4096 位元組 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 超過每分鐘額度 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

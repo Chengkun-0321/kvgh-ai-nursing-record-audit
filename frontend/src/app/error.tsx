@@ -1,13 +1,20 @@
 "use client";
 
+import { useEffect } from "react";
+
 import { WarningCircleIcon } from "@/components/ui/icons";
+import { reportClientError } from "@/lib/api/clientErrors";
 
 type ErrorPageProps = {
   error: Error & { digest?: string };
   retry: () => void;
 };
 
-export default function ErrorPage({ retry }: ErrorPageProps) {
+export default function ErrorPage({ error, retry }: ErrorPageProps) {
+  useEffect(() => {
+    void reportClientError(error, "boundary");
+  }, [error]);
+
   return (
     <main className="flex min-h-dvh items-center justify-center bg-canvas px-4">
       <div className="w-full max-w-sm rounded-panel bg-surface p-8 text-center shadow-float">

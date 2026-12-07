@@ -75,7 +75,11 @@ async def open_chat_stream(
     try:
         stream = await _acompletion(call, messages, snapshot.system_prompt)
     except LITELLM_ERRORS as exc:
-        logger.warning("測試對話無法開始：config_id=%s error=%s", config.id, type(exc).__name__)
+        logger.warning(
+            "error",
+            extra={"event": "error", "fields": {"where": "gateway.open_stream"}},
+            exc_info=exc,
+        )
         raise LLMConnectionError(describe_error(exc, call)) from exc
 
     # 只記版本號，不記 prompt 與對話內容

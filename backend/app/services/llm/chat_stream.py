@@ -69,16 +69,32 @@ class ChatStream:
         context = self._context
         first_token_at: float | None = None
         usage: Any = None
+        received_chars = 0
         try:
             async for chunk in self._upstream:
                 text = _chunk_text(chunk)
                 if text:
+                    received_chars += len(text)
                     first_token_at = first_token_at or time.perf_counter()
                     yield ChatDeltaEvent(type="delta", text=text)
                 usage = getattr(chunk, "usage", None) or usage
         except context.errors as exc:
+            fields = {
+                "config_id": str(context.config_id),
+                "error_type": type(exc).__name__,
+                "received_chars": received_chars,
+            }
+            if (status := getattr(exc, "status_code", None)) is not None:
+                fields["error_status"] = status
             logger.warning(
-                "測試對話串流中斷：config_id=%s error=%s", context.config_id, type(exc).__name__
+                "llm.stream_error",
+                extra={"event": "llm.stream_error", "fields": fields},
+                exc_info=exc,
+            )
+            logger.warning(
+                "error",
+                extra={"event": "error", "fields": {"where": "chat_stream.relay"}},
+                exc_info=exc,
             )
             yield ChatErrorEvent(type="error", message=context.describe_error(exc))
             return
@@ -106,9 +122,9 @@ class ChatStream:
                 await result
         except Exception as exc:
             logger.warning(
-                "關閉上游串流時發生錯誤：config_id=%s error=%s",
-                self._context.config_id,
-                type(exc).__name__,
+                "error",
+                extra={"event": "error", "fields": {"where": "chat_stream.close"}},
+                exc_info=exc,
             )
 
 

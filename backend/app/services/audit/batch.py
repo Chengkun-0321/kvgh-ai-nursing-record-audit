@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import get_settings
 from app.core.enums import AuditBatchRunStatus
 from app.core.exceptions import AuditAlreadyRunningError
+from app.core.log_context import batch_id_var
 from app.crud import audit_schedule as audit_schedule_crud
 from app.crud import llm_config as llm_config_crud
 from app.models.audit_schedule import AuditBatchRun
@@ -87,24 +88,27 @@ class AuditBatchRunner:
             結束後的批次紀錄。
         """
         started = await self._start(business_date, attempt)
-        logger.info("批次稽核開始：business_date=%s attempt=%s", business_date, attempt)
+        token = batch_id_var.set(str(started.id))
         try:
-            summary = await self._audit_day(business_date)
+            _log_batch("batch.start", started)
+            return await self._run_started(started)
+        finally:
+            batch_id_var.reset(token)
+
+    async def _run_started(self, started: AuditBatchRun) -> AuditBatchRunRead:
+        try:
+            summary = await self._audit_day(started.business_date)
         except asyncio.CancelledError:
-            await self._finish(started, BatchSummary(AuditBatchRunStatus.INTERRUPTED))
+            result = await self._finish(started, BatchSummary(AuditBatchRunStatus.INTERRUPTED))
+            _log_batch("batch.interrupted", result)
             raise
         except Exception as error:
-            # 只記例外類型；例外訊息可能含有病歷內容
-            logger.error("批次稽核未預期失敗：error=%s", type(error).__name__)
+            logger.error(
+                "error", extra={"event": "error", "fields": {"where": "batch.run"}}, exc_info=error
+            )
             summary = BatchSummary(AuditBatchRunStatus.FAILED, reason=UNEXPECTED_ERROR_REASON)
         result = await self._finish(started, summary)
-        logger.info(
-            "批次稽核結束：business_date=%s status=%s executed=%s failed=%s",
-            business_date,
-            result.status.value,
-            result.executed_count,
-            result.failed_count,
-        )
+        _log_batch("batch.finish", result)
         return result
 
     async def _audit_day(self, business_date: date) -> BatchSummary:
@@ -136,9 +140,12 @@ class AuditBatchRunner:
                 tickets = await self._pending_tickets(business_date, patient_key)
             except Exception as error:
                 logger.warning(
-                    "批次稽核無法讀取病患：patient_key=%s error=%s",
-                    patient_key,
-                    type(error).__name__,
+                    "error",
+                    extra={
+                        "event": "error",
+                        "fields": {"where": "batch.produce", "patient_key": patient_key},
+                    },
+                    exc_info=error,
                 )
                 tally.record(TicketOutcome.FAILED)
                 continue
@@ -162,15 +169,23 @@ class AuditBatchRunner:
                 run = await self._service.run_rule(
                     session, ticket.patient_key, business_date, ticket.rule_code
                 )
-            except AuditAlreadyRunningError:
+            except AuditAlreadyRunningError as error:
+                logger.warning(
+                    "error",
+                    extra={"event": "error", "fields": _ticket_fields(ticket)},
+                    exc_info=error,
+                )
                 # 有人正在手動稽核同一項，交給那次執行
                 return TicketOutcome.SKIPPED
             except Exception as error:
-                _log_ticket_failure(ticket, type(error).__name__)
+                logger.warning(
+                    "error",
+                    extra={"event": "error", "fields": _ticket_fields(ticket)},
+                    exc_info=error,
+                )
                 return TicketOutcome.FAILED
         if is_settled_run(run):
             return TicketOutcome.SUCCEEDED
-        _log_ticket_failure(ticket, run.status.value)
         return TicketOutcome.FAILED
 
     async def _start(self, business_date: date, attempt: int) -> AuditBatchRun:
@@ -250,7 +265,17 @@ async def interrupt_running_batches(
         )
         await session.commit()
     if count:
-        logger.info("已將中斷的批次稽核標記為中斷：count=%s", count)
+        logger.info(
+            "batch.interrupted",
+            extra={
+                "event": "batch.interrupted",
+                "fields": {
+                    "count": count,
+                    "status": AuditBatchRunStatus.INTERRUPTED.value,
+                    "reason": INTERRUPTED_REASON,
+                },
+            },
+        )
     return count
 
 
@@ -281,10 +306,14 @@ def _list_patient_keys(source: HospitalDataSource, business_date: date) -> list[
     return list(dict.fromkeys(keys))
 
 
-def _log_ticket_failure(ticket: AuditTicket, cause: str) -> None:
-    logger.warning(
-        "批次稽核項目失敗：patient_key=%s rule=%s cause=%s",
-        ticket.patient_key,
-        ticket.rule_code,
-        cause,
+def _log_batch(event: str, run: AuditBatchRun | AuditBatchRunRead) -> None:
+    summary = run if isinstance(run, AuditBatchRunRead) else to_batch_run_read(run)
+    fields = summary.model_dump(
+        mode="json", exclude={"id", "status_label", "started_at", "finished_at"}
     )
+    logger.info(event, extra={"event": event, "fields": fields})
+
+
+def _ticket_fields(ticket: AuditTicket) -> dict[str, object]:
+    """批次單項錯誤的定位欄位：哪位病患、哪條規則（`patient_key` 為匿名鍵，可記錄）。"""
+    return {"where": "batch.handle", "patient_key": ticket.patient_key, "rule": ticket.rule_code}

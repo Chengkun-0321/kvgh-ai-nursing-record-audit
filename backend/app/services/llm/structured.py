@@ -6,7 +6,6 @@
 
 import asyncio
 import hashlib
-import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -24,6 +23,7 @@ from app.services.llm import chatgpt_auth, prompt_loader
 from app.services.llm.call_support import (
     CHATGPT_INSTRUCTIONS_LOCK,
     LITELLM_ERRORS,
+    AttemptLog,
     PreparedCall,
     apply_chatgpt_instructions,
     describe_error,
@@ -32,8 +32,6 @@ from app.services.llm.call_support import (
     read_call_snapshot,
 )
 from app.services.llm.system_prompt_service import SystemPromptForCall
-
-logger = logging.getLogger(__name__)
 
 NOT_CONFIGURED_MESSAGE: Final = "尚未設定使用中的模型，請先至 LLM 設定頁新增並啟用一組模型"
 OUTPUT_INVALID_MESSAGE: Final = "模型輸出未符合要求的格式，無法判定，請人工確認或更換模型"
@@ -131,17 +129,11 @@ async def complete_structured[T: BaseModel](
         prompt_loader.render_prompt(request.prompt_name, request.prompt_version, request.variables)
     )
     started = time.perf_counter()
-    parsed, usage = await _run_attempts(
-        call, snapshot_prompt=snapshot.system_prompt, prompt=prompt, output_schema=output_schema
+    attempt_log = AttemptLog(
+        call, request, snapshot.system_prompt, get_settings().LLM_MAX_RETRIES + 1
     )
+    parsed, usage = await _run_attempts(attempt_log, prompt, output_schema)
     duration_ms = int((time.perf_counter() - started) * 1000)
-    logger.info(
-        "結構化呼叫完成：rule=%s prompt=v%s attempts=%s model=%s",
-        request.rule_code,
-        request.prompt_version,
-        usage.attempts,
-        call.litellm_model,
-    )
     return LLMResult[T](
         parsed=parsed,
         model=call.litellm_model,
@@ -157,40 +149,37 @@ async def complete_structured[T: BaseModel](
 
 
 async def _run_attempts[T: BaseModel](
-    call: PreparedCall,
-    *,
-    snapshot_prompt: SystemPromptForCall | None,
-    prompt: str,
-    output_schema: type[T],
+    attempt_log: AttemptLog, prompt: str, output_schema: type[T]
 ) -> tuple[T, _Usage]:
-    """第一次呼叫加上格式重試；重試次數上限為 `LLM_MAX_RETRIES`。"""
-    max_attempts = get_settings().LLM_MAX_RETRIES + 1
+    """第一次呼叫加上格式重試；每次嘗試都保留獨立的輸入輸出。"""
     usage = _Usage()
     history: list[dict[str, str]] = [{"role": "user", "content": prompt}]
-    for attempt in range(1, max_attempts + 1):
-        response = await _call_model(call, snapshot_prompt, history)
-        usage.add(response)
-        if _is_truncated(response):
-            # 同一模型、同一輸入重試多半再被截斷，只會多耗時間；直接結束，不做格式重試
-            logger.warning(
-                "結構化輸出達上限被截斷：attempt=%s/%s completion_tokens=%s max_tokens=%s",
-                attempt,
-                max_attempts,
-                getattr(getattr(response, "usage", None), "completion_tokens", None),
-                call.kwargs.get("max_tokens"),
-            )
-            raise LLMOutputError(OUTPUT_TRUNCATED_MESSAGE)
-        text = _message_text(response)
-        try:
-            return output_schema.model_validate_json(_strip_code_fence(text)), usage
-        except ValidationError as error:
-            # 重試訊息與 log 只含欄位位置與錯誤類型，不含模型輸出內容
-            logger.warning("結構化輸出格式不符：attempt=%s/%s", attempt, max_attempts)
-            history = [
-                *history,
-                {"role": "assistant", "content": text},
-                {"role": "user", "content": _correction_message(error)},
-            ]
+    for attempt in range(1, attempt_log.max_attempts + 1):
+        with attempt_log.record(attempt, history) as state:
+            response = await _call_model(attempt_log.call, attempt_log.system_prompt, history)
+            state.response = response
+            state.output = _message_text(response)
+            usage.add(response)
+            if _is_truncated(response):
+                # 截斷沿用原行為：不做格式重試，但保留原始輸出。
+                state.outcome = "truncated"
+                raise LLMOutputError(OUTPUT_TRUNCATED_MESSAGE)
+            try:
+                parsed = output_schema.model_validate_json(_strip_code_fence(state.output))
+            except ValidationError as error:
+                state.outcome = "format_invalid"
+                state.format_errors = [
+                    f"{'.'.join(str(part) for part in item['loc']) or '根層'}：{item['type']}"
+                    for item in error.errors(include_input=False, include_url=False)
+                ]
+                history = [
+                    *history,
+                    {"role": "assistant", "content": state.output},
+                    {"role": "user", "content": _correction_message(error)},
+                ]
+            else:
+                state.outcome = "ok"
+                return parsed, usage
     raise LLMOutputError(OUTPUT_INVALID_MESSAGE)
 
 
@@ -214,8 +203,6 @@ async def _call_model(
                 apply_chatgpt_instructions(system_prompt)
                 return await litellm.acompletion(**request)
     except LITELLM_ERRORS as exc:
-        # 只記例外類型；轉成帶可操作訊息的 LLMConnectionError，稽核結果才看得出原因
-        logger.warning("結構化呼叫失敗：model=%s error=%s", call.litellm_model, type(exc).__name__)
         raise LLMConnectionError(describe_error(exc, call)) from exc
 
 

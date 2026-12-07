@@ -19,9 +19,17 @@
 
 ## Log 與錯誤訊息
 
-- 只可記錄 `patient_key`（內部匿名鍵）、`record_id`、規則代碼、批次 ID
-- 禁止記錄：姓名、病歷號、身分證字號、生日、電話、地址、紀錄全文
-- 例外訊息、API 錯誤回應同樣適用；前端不顯示 stack trace
+log 機制見 [ADR 0018](../adr/0018-offline-logging.md)：結構化 log 存在 `<DATA_DIR>/logs/`，到醫院時複製整個資料夾帶走。
+
+- 每種事件只輸出白名單欄位（`app/core/logging.py`）；所有 logger（含 uvicorn、LiteLLM）都改走本專案的 handler，第三方 logger 只輸出訊息範本、不代入參數
+- 識別病患只用 `patient_key`（內部匿名鍵）；可記 `record_id`、規則代碼、`request_id`、`batch_id`、`audit_id`
+- 禁止記錄：姓名、病歷號、身分證字號、HHISNUM、生日、電話、地址
+- **機密一律不記**：API key、密碼、session token、ChatGPT token、LLM 呼叫參數（`api_key`、`api_base`）
+- 後端例外只記類型與程式位置（檔名、行號、函式），不記例外訊息；API 錯誤回應同樣不帶例外訊息；前端不顯示 stack trace
+- 瀏覽器端錯誤（`frontend.error`）視為不可信輸入：去 query／hash、遮蔽 token 等樣式、以 UTF-8 位元組截斷
+- **模型輸入輸出全文例外**：`llm.io` 會記下送出的訊息（含護理紀錄）與模型原始輸出，並隨 log 帶出醫院。前提是院方資料已去識別化（使用者 2026-11-10 確認）；以 `LOG_LLM_CONTENT` 控制。**院方改為提供未去識別化的資料時，先關掉 `LOG_LLM_CONTENT`**，再依 [ADR 0002](../adr/0002-llm-phi-policy.md) 重新評估
+- 「不記來源 IP、不記 query」的範圍是 `logs/` 資料夾；Docker 保存的 nginx 錯誤 log 格式固定含來源位址與原始請求行
+- 複製 log 時只複製 `logs/`，不要複製整個資料目錄（內有 DB 與 ChatGPT token）
 
 ## PHI 外送 LLM
 

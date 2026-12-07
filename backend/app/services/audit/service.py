@@ -41,7 +41,14 @@ from app.services.audit.records import render_records_block
 from app.services.audit.registry import RULE_REGISTRY
 from app.services.audit.rules.base import AuditInput, AuditRule, Availability
 from app.services.audit.running import RUNNING_AUDITS, RunningAudits, RunningKey
-from app.services.audit.runs import RunMeta, RunTarget, completed_run, needs_review_run, status_run
+from app.services.audit.runs import (
+    RunMeta,
+    RunTarget,
+    completed_run,
+    needs_review_run,
+    status_run,
+    trace_run,
+)
 from app.services.audit.views import to_run_read
 from app.services.hospital_data.source import HospitalDataSource
 from app.services.llm import gateway
@@ -126,12 +133,7 @@ class AuditService:
         target = RunTarget(rule.code, patient_key, rule_day.business_date)
         # 瀏覽器中止請求後仍會跑完並寫入；登記讓重新載入的畫面知道它還在執行
         with self._running.hold(_running_key(target)):
-            run = await _execute(session, rule, ctx, target)
-            await audit_run_crud.add(session, run)
-            await session.commit()
-        logger.info(
-            "稽核完成：patient_key=%s rule=%s status=%s", patient_key, rule.code, run.status.value
-        )
+            run = await _execute_traced(session, rule, ctx, target)
         return to_run_read(run, rule)
 
     async def _rule_status(
@@ -173,6 +175,18 @@ def effective_business_date(rule: AuditRule, ctx: AuditContext) -> date:
     return ctx.business_date
 
 
+async def _execute_traced(
+    session: AsyncSession, rule: AuditRule, ctx: AuditContext, target: RunTarget
+) -> AuditRun:
+    with trace_run(target) as trace:
+        run = await _execute(session, rule, ctx, target)
+        run.id = trace.audit_id
+        await audit_run_crud.add(session, run)
+        await session.commit()
+        trace.run = run
+        return run
+
+
 async def _execute(
     session: AsyncSession, rule: AuditRule, ctx: AuditContext, target: RunTarget
 ) -> AuditRun:
@@ -182,11 +196,14 @@ async def _execute(
     except LLMNotConfiguredError:
         raise
     except AppError as error:
-        logger.warning("稽核失敗：rule=%s error=%s", rule.code, type(error).__name__)
+        logger.warning(
+            "error", extra={"event": "error", "fields": {"where": "audit.execute"}}, exc_info=error
+        )
         return status_run(target, AuditRunStatus.FAILED, error.message)
     except Exception as error:
-        # 只記例外類型；例外訊息可能含有病歷內容，不記錄
-        logger.error("稽核未預期失敗：rule=%s error=%s", rule.code, type(error).__name__)
+        logger.error(
+            "error", extra={"event": "error", "fields": {"where": "audit.execute"}}, exc_info=error
+        )
         return status_run(target, AuditRunStatus.FAILED, EXECUTION_FAILED_MESSAGE)
 
 
@@ -214,12 +231,18 @@ async def _call_llm_rule(
     )
     try:
         result = await gateway.complete_structured(session, request, rule.output_schema)
-    except LLMOutputError:
+    except LLMOutputError as error:
+        logger.warning(
+            "error", extra={"event": "error", "fields": {"where": "audit.output"}}, exc_info=error
+        )
         # 絕不靜默視為 PASS（llm.md 第 6 步）
         return needs_review_run(target, OUTPUT_NEEDS_REVIEW_MESSAGE)
     try:
         rule.validate_output(result.parsed, audit_input)
     except LLMOutputError as error:
+        logger.warning(
+            "error", extra={"event": "error", "fields": {"where": "audit.validate"}}, exc_info=error
+        )
         # 規則的訊息是模組常數（不含病歷內容），保留給使用者看
         return needs_review_run(target, error.message)
     verified = verify_output(result.parsed, {r.record_id: r for r in audit_input.records})

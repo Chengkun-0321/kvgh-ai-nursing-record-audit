@@ -5,6 +5,8 @@ services:
       args:
         APP_UID: "${APP_UID:-1000}"
         APP_GID: "${APP_GID:-1000}"
+        APP_VERSION: "${APP_VERSION:-unknown}"
+    stop_grace_period: 30s
     env_file:
       - ./backend/.env
     environment:
@@ -24,6 +26,11 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     restart: unless-stopped
 
   frontend:
@@ -36,18 +43,33 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     restart: unless-stopped
 
   nginx:
     image: nginxinc/nginx-unprivileged:1.28-alpine
+    group_add:
+      - "${APP_GID:-1000}"
+    environment:
+      TZ: CST-8
     ports:
       # 前方另有主機 nginx 處理 HTTPS 時，FRONTEND_BIND_ADDRESS 設 127.0.0.1，只讓本機連入
       - "${FRONTEND_BIND_ADDRESS:-0.0.0.0}:${FRONTEND_PORT:-3000}:8080"
     volumes:
       - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - "${BACKEND_DATA_DIR:-./backend/data}/logs/nginx:/var/log/kvgh"
     depends_on:
       frontend:
         condition: service_started
       backend:
         condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     restart: unless-stopped

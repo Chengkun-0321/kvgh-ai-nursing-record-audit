@@ -49,8 +49,11 @@ class AuditScheduler:
             try:
                 await self.tick()
             except Exception as error:
-                # 只記例外類型；例外訊息可能含有病歷內容或連線資訊
-                logger.error("排程檢查失敗：error=%s", type(error).__name__)
+                logger.error(
+                    "error",
+                    extra={"event": "error", "fields": {"where": "scheduler.tick"}},
+                    exc_info=error,
+                )
             await asyncio.sleep(interval_seconds)
 
     async def tick(self) -> list[AuditBatchRunRead]:
