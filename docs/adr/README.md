@@ -45,3 +45,4 @@
 | [0016](0016-api-without-login.md) | 後端 API 不需登入，網頁畫面仍需登入（院方系統串接） | 採用（暫行） |
 | [0017](0017-audit-schedule.md) | 每日自動稽核排程（後端內建、往回 3 天補跑、失敗重試、排隊） | 採用 |
 | [0018](0018-offline-logging.md) | 離線環境的執行紀錄（結構化 log 檔、模型全文、複製資料夾帶走） | 採用 |
+| [0019](0019-postgresql-deployment.md) | Docker 部署改用 PostgreSQL，部署、更新、退版分成三支腳本 | 採用（待實機驗證） |

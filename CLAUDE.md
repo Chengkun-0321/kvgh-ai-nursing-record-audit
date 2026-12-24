@@ -28,7 +28,7 @@
 | 前端 | Next.js（App Router）+ React + TypeScript + Tailwind CSS + Framer Motion；病房場景用 three.js + React Three Fiber，模組由 Blender 腳本產生 |
 | 後端 | FastAPI + SQLAlchemy 2.0（async）+ Alembic + Pydantic v2 |
 | LLM | LiteLLM（唯一出口，模型由使用者於網頁設定） |
-| DB | SQLite（開發）→ PostgreSQL（正式），程式必須兩者皆可運作 |
+| DB | 本機開發 SQLite、Docker 部署 PostgreSQL（[ADR 0019](docs/adr/0019-postgresql-deployment.md)），程式必須兩者皆可運作 |
 | 環境 | Python `venv` + `pip`、Node `npm`；**所有套件只裝在專案內，不裝任何全域工具** |
 
 ## MUST
@@ -58,7 +58,8 @@
 ├── backend/          # FastAPI 標準結構 → backend/CLAUDE.md
 ├── frontend/         # Next.js App Router 標準結構 → frontend/CLAUDE.md
 ├── data/             # 院方去識別化資料（<YYYYMMDD>/<病房>/），後端唯讀
-├── deploy/           # nginx 設定（容器內與主機 HTTPS 範本）
+├── deploy.sh         # 第一次部署；更新用 update.sh（連網與離線共用）
+├── deploy/           # nginx 設定、部署共用函式、離線退版腳本
 ├── scripts/dev.sh    # 本機一鍵啟動／關閉前後端（npm start／stop）
 ├── docker-compose.yml
 └── docs/

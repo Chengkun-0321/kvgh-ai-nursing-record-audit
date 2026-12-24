@@ -1,5 +1,35 @@
 services:
+  # 不發布主機連接埠，只有同一個 Compose 網路內的後端連得到。
+  db:
+    # 固定大版本：不同大版本的資料檔不相容，升級須另外用 pg_dump 搬移。
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: kvgh
+      POSTGRES_DB: kvgh
+      # 只在資料庫第一次建立時生效；之後只改 .env 不會改掉資料庫裡的密碼。
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?請執行 deploy.sh，或在 .env 填入 POSTGRES_PASSWORD}"
+      # 依位元組排序，與開發用的 SQLite 一致，也不受映像內語系版本影響。
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # 指定 TCP：第一次初始化時的暫時程序只聽 unix socket，不能當成就緒。
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kvgh", "-d", "kvgh"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    stop_grace_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+    restart: unless-stopped
+
   backend:
+    # 版本由部署腳本寫入 .env 的 APP_VERSION，新舊版映像並存，退版時不會拿錯。
+    image: "kvgh-backend:${APP_VERSION:-unknown}"
     build:
       context: ./backend
       args:
@@ -12,13 +42,16 @@ services:
     environment:
       # 覆寫主機 .env 的路徑，避免容器誤用 Mac／Linux 主機絕對路徑。
       DATA_DIR: /app/data
-      DATABASE_URL: sqlite+aiosqlite:////app/data/app.db
+      DATABASE_URL: "postgresql+asyncpg://kvgh:${POSTGRES_PASSWORD}@db:5432/kvgh"
       CHATGPT_TOKEN_DIR: /app/data/chatgpt
       HOSPITAL_DATA_DIR: /hospital-data
       CORS_ORIGINS: '${CORS_ALLOWED_ORIGINS:-[]}'
     volumes:
       - "${BACKEND_DATA_DIR:-./backend/data}:/app/data"
       - "${HOSPITAL_DATA_HOST_DIR:-./data}:/hospital-data:ro"
+    depends_on:
+      db:
+        condition: service_healthy
     healthcheck:
       # openapi.json 不碰 DB 與外部模型，且 nginx 不對外轉送此路徑
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=3).close()"]
@@ -34,6 +67,7 @@ services:
     restart: unless-stopped
 
   frontend:
+    image: "kvgh-frontend:${APP_VERSION:-unknown}"
     build:
       context: ./frontend
       args:
@@ -73,3 +107,8 @@ services:
         max-size: "50m"
         max-file: "5"
     restart: unless-stopped
+
+# 資料庫檔案由 Docker 保管，更新或重建容器都會保留；
+# 「docker compose down -v」會連同資料一起刪除，不可使用。
+volumes:
+  db-data:

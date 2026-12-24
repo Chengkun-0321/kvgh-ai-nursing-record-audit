@@ -18,7 +18,7 @@ Docker 部署時的請求路徑（本機開發時瀏覽器直接連前端 3000�
 
 ```
 瀏覽器 ──▶ nginx（唯一入口）──┬─ /api/* ──▶ 後端 FastAPI ──┬─ data/（院方 JSON，唯讀）
-                              │                            ├─ SQLite（稽核結果、模型設定）
+                              │                            ├─ 資料庫（稽核結果、模型設定；本機 SQLite、部署 PostgreSQL）
                               └─ 其他   ──▶ 前端 Next.js    └─ LiteLLM ──▶ LLM 服務
 ```
 
@@ -66,9 +66,9 @@ Docker 部署時的請求路徑（本機開發時瀏覽器直接連前端 3000�
 
 ## 部署
 
-以 Docker Compose 部署（nginx、前端、後端三個容器，只有 nginx 對外開放 `FRONTEND_PORT`），步驟見 [deployment-docker.md](docs/deployment-docker.md)。
+以 Docker Compose 部署（nginx、前端、後端、PostgreSQL 四個容器，只有 nginx 對外開放 `FRONTEND_PORT`），步驟見 [deployment-docker.md](docs/deployment-docker.md)。主機有網路時，clone 後在專案根目錄執行 `./deploy.sh` 完成第一次部署；之後 `git pull` 再執行 `./update.sh` 更新。
 
-院內 VM 沒有網路時，在外部用 `scripts/package-offline.sh` 打包成版本資料夾，帶進 VM 後執行其中的 `install.sh`（更新相同、退版用 `rollback.sh`），步驟見 [deployment-offline.md](docs/deployment-offline.md)；這個流程尚未在真正的離線 VM 上驗證。
+院內 VM 沒有網路時，在外部用 `scripts/package-offline.sh` 打包成版本資料夾，帶進 VM 後執行其中的 `deploy.sh`（更新用 `update.sh`、退版用 `rollback.sh`），步驟見 [deployment-offline.md](docs/deployment-offline.md)；這個流程尚未在真正的離線 VM 上驗證。
 
 院內 VM 無法遠端查看，排查時到現場複製 log 資料夾（`<BACKEND_DATA_DIR>/logs/`）帶走，步驟見 [deployment-docker.md](docs/deployment-docker.md)「到醫院取 log」、設計見 [ADR 0018](docs/adr/0018-offline-logging.md)。
 

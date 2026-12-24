@@ -7,6 +7,11 @@
 # 根目錄 data/ 是院方已去識別化的資料，經確認可進版控（見 docs/conventions/security-privacy.md）
 backend/data/
 
+# 部署主機上的安裝紀錄、資料庫備份與離線版本資料夾
+/.deploy/
+/backups/
+/releases/
+
 # AI 開發工具的本機設定與 skill，不屬於交付內容
 .claude/
 
