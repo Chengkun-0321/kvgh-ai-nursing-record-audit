@@ -155,7 +155,7 @@ async def test_draft_summary(client: AsyncClient) -> None:
         {"label": "伺服器位址", "value": "http://localhost:11434（預設）"},
         {"label": "API 金鑰", "value": "不需要"},
         {"label": "模型", "value": "llama3.2"},
-        {"label": "逾時", "value": "預設 60 秒"},
+        {"label": "逾時", "value": "預設 120 秒"},
     ]
 
 

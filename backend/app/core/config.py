@@ -39,7 +39,7 @@ class Settings(BaseSettings):
 
     # LLM API key 以 Fernet 加密存 DB，金鑰只來自環境變數
     LLM_KEY_ENCRYPTION_KEY: SecretStr
-    LLM_DEFAULT_TIMEOUT_SECONDS: int = 60
+    LLM_DEFAULT_TIMEOUT_SECONDS: int = 120
     # 測試對話要立即呈現錯誤，預設不重試
     LLM_CHAT_NUM_RETRIES: int = 0
     # 結構化輸出（稽核）格式不符時的重試次數，不含第一次呼叫
@@ -47,8 +47,9 @@ class Settings(BaseSettings):
     # 結構化輸出遇到網路錯誤、429、逾時的重試次數（LiteLLM 指數退避），與格式重試分開計算
     LLM_STRUCTURED_NUM_RETRIES: int = 2
     # 結構化輸出（稽核）每次呼叫的輸出 token 上限；防止模型停不下來而卡到逾時。
-    # 正常稽核回應約 500 tokens。ChatGPT 訂閱的 API 不接受此參數，由 LiteLLM 略過
-    LLM_MAX_OUTPUT_TOKENS: int = Field(default=4096, gt=0)
+    # 答案本身約 500 tokens，但會思考的模型連同思考可用掉數千（實測 4096 會截斷）。
+    # ChatGPT 訂閱的 API 不接受此參數，由 LiteLLM 略過
+    LLM_MAX_OUTPUT_TOKENS: int = Field(default=16384, gt=0)
     # 同時進行中的結構化 LLM 呼叫數（一鍵稽核時多張卡片同時送出）
     LLM_MAX_CONCURRENCY: int = 3
 
